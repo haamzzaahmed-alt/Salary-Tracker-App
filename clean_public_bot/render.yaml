@@ -1,0 +1,28 @@
+services:
+  - type: worker
+    name: salary-tracker-bot
+    env: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: python bot.py
+    autoDeploy: true
+    disk:
+      name: bot-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: DB_PATH
+        value: /data/salary_tracker.db
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: ALLOWED_USER_ID
+        sync: false
+      - key: DEFAULT_CURRENCY
+        value: EGP
+      - key: CYCLE_DAY
+        value: 5
+      - key: WEEKEND_SHIFT
+        value: previous
+      - key: NOTIFICATION_HOUR
+        value: 9
+      - key: NOTIFICATION_MINUTE
+        value: 0
