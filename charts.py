@@ -155,3 +155,45 @@ def generate_monthly_chart(summary: Dict[str, Any], currency: str = "EGP") -> io
     plt.close(fig)
     buf.seek(0)
     return buf
+
+
+def generate_trend_chart(trends: list, currency: str = "EGP") -> io.BytesIO:
+    """Generate a multi-month trend chart comparing Salary, Total Spent, and Total Saved."""
+    bg_color = "#1E1F29"
+    card_color = "#282A36"
+    text_color = "#F8F8F2"
+
+    fig, ax = plt.subplots(figsize=(9, 4.8), facecolor=bg_color)
+    fig.patch.set_facecolor(bg_color)
+    ax.set_facecolor(bg_color)
+    for spine in ax.spines.values():
+        spine.set_visible(False)
+
+    if not trends:
+        ax.text(0.5, 0.5, "No multi-month data yet", ha="center", va="center", color=text_color, fontsize=13)
+    else:
+        labels = [t["month_key"] for t in trends]
+        salaries = [t["salary"] for t in trends]
+        spent = [t["total_spent"] for t in trends]
+        saved = [t["total_saved"] for t in trends]
+
+        x = list(range(len(labels)))
+        width = 0.26
+
+        ax.bar([i - width for i in x], salaries, width=width, label="Salary", color="#8BE9FD")
+        ax.bar(x, spent, width=width, label="Total Spent", color="#FF5555")
+        ax.bar([i + width for i in x], saved, width=width, label="Total Saved", color="#50FA7B")
+
+        ax.set_xticks(x)
+        ax.set_xticklabels(labels, color=text_color, fontsize=10, weight="bold")
+        ax.tick_params(axis="y", colors=text_color, labelsize=9)
+        ax.grid(axis="y", color="#44475A", linestyle="--", alpha=0.5)
+        ax.set_title(f"Multi-Month Financial Trend ({currency})", color=text_color, fontsize=13, weight="bold", pad=12)
+        ax.legend(facecolor=card_color, edgecolor="#44475A", labelcolor=text_color, fontsize=9)
+
+    plt.tight_layout()
+    buf = io.BytesIO()
+    plt.savefig(buf, format="png", dpi=180, facecolor=bg_color, bbox_inches="tight")
+    plt.close(fig)
+    buf.seek(0)
+    return buf

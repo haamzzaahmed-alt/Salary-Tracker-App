@@ -1,8 +1,6 @@
 import logging
 import sys
-from datetime import time
-import pytz
-from telegram import Update
+from telegram import Update, MenuButtonWebApp, WebAppInfo
 from telegram.ext import (
     ApplicationBuilder,
     CommandHandler,
@@ -15,12 +13,12 @@ from telegram.ext import (
 
 from config import (
     TELEGRAM_BOT_TOKEN,
-    NOTIFICATION_HOUR,
-    NOTIFICATION_MINUTE,
-    ALLOWED_USER_ID
+    ALLOWED_USER_ID,
+    PORT,
+    WEB_APP_URL
 )
-from database import init_db
-from handlers.start import start_command, help_command, is_authorized
+from database import init_db, is_postgres
+from handlers.start import start_command, help_command, app_command, pin_command, is_authorized
 from handlers.cycle_setup import get_cycle_setup_handler
 from handlers.transactions import (
     get_transaction_flow_handler,
@@ -35,7 +33,9 @@ from handlers.dashboard import (
     show_specific_cycle_dashboard,
     handle_month_selector,
     handle_chart_request,
-    handle_spending_insights
+    handle_trend_chart_request,
+    handle_spending_insights,
+    handle_ai_summary
 )
 from handlers.statement import (
     show_statement_menu,
@@ -48,7 +48,22 @@ from handlers.settings import (
     custom_currency_input,
     CURRENCY_INPUT
 )
-from scheduler import daily_cycle_check
+from handlers.savings import (
+    show_savings_menu,
+    handle_savings_callbacks,
+    get_savings_flow_handler
+)
+from handlers.extras import (
+    handle_media_entry,
+    budgets_command,
+    installments_command,
+    lent_command,
+    borrowed_command,
+    ious_command,
+    handle_iou_settle_callback,
+)
+from scheduler import start_scheduler_task
+from web_app import start_web_server_in_background
 
 # Configure Logging
 logging.basicConfig(
@@ -70,19 +85,28 @@ async def generic_callback_router(update: Update, context: ContextTypes.DEFAULT_
         await handle_undo_callback(update, context)
     elif data.startswith("chart_"):
         await handle_chart_request(update, context)
+    elif data == "trend_chart":
+        await handle_trend_chart_request(update, context)
+    elif data.startswith("iousettle_"):
+        await handle_iou_settle_callback(update, context)
     elif data.startswith("stmt_") or data.startswith("stmtpage_"):
         await handle_statement_callbacks(update, context)
     elif data.startswith("csv_"):
         await handle_csv_export(update, context)
     elif data.startswith("tips_"):
         await handle_spending_insights(update, context)
+    elif data.startswith("aisum_"):
+        cycle_id = int(data.replace("aisum_", ""))
+        await handle_ai_summary(update, context, cycle_id=cycle_id)
+    elif data.startswith("sav_collect_") or data == "sav_undo_last" or data.startswith("savecyc_"):
+        await handle_savings_callbacks(update, context)
     elif data.startswith("view_dash_"):
         cycle_id = int(data.replace("view_dash_", ""))
         await show_specific_cycle_dashboard(update, context, cycle_id)
     elif data == "choose_month_dash":
         await handle_month_selector(update, context)
-    elif data in ["set_currency", "set_shift_rule", "set_notify_hour", "back_to_settings", "back_to_menu"] or \
-         data.startswith("curr_set_") or data.startswith("shift_to_") or data.startswith("hour_set_"):
+    elif data in ["set_currency", "set_cycle_day", "set_shift_rule", "set_notify_hour", "back_to_settings", "back_to_menu"] or \
+         data.startswith("curr_set_") or data.startswith("cday_set_") or data.startswith("shift_to_") or data.startswith("hour_set_"):
         await handle_settings_callbacks(update, context)
     else:
         await update.callback_query.answer()
@@ -93,7 +117,9 @@ async def button_router(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     text = update.message.text.strip()
-    if text == "📊 Dashboard":
+    if text == "📱 Open App":
+        await app_command(update, context)
+    elif text == "📊 Dashboard":
         await show_current_dashboard(update, context)
     elif text == "💰 Balance":
         await check_balance_command(update, context)
@@ -103,43 +129,62 @@ async def button_router(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await handle_month_selector(update, context)
     elif text == "💡 Spending Insights":
         await handle_spending_insights(update, context)
+    elif text == "🤖 AI Summary":
+        await handle_ai_summary(update, context)
+    elif text == "🏦 Savings":
+        await show_savings_menu(update, context)
     elif text == "⚙️ Settings":
         await show_settings_menu(update, context)
     elif text == "❓ Help & Shortcuts":
         await help_command(update, context)
     else:
-        # Pass to quick transaction message parser
         await handle_quick_message(update, context)
 
 async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE):
     """Log errors caused by updates."""
     logger.error("Exception while handling an update:", exc_info=context.error)
 
+async def on_post_init(app):
+    """Starts the daily cycle scheduler and configures the Telegram Mini App menu button."""
+    await start_scheduler_task(app)
+    if WEB_APP_URL.startswith("https://"):
+        try:
+            await app.bot.set_chat_menu_button(
+                menu_button=MenuButtonWebApp(text="📱 App", web_app=WebAppInfo(url=WEB_APP_URL))
+            )
+            logger.info(f"📱 Telegram Mini App Menu Button configured: {WEB_APP_URL}")
+        except Exception as e:
+            logger.warning(f"Could not set Mini App menu button: {e}")
+
 def main():
-    """Initializes and runs the Salary Tracker Telegram bot."""
+    """Initializes and runs both the Web App server and the Telegram bot."""
     print("=" * 60)
-    print("💼 Starting Salary Tracker Telegram Bot...")
+    print("💼 Starting Salary Tracker Bot & Web App...")
     print("=" * 60)
 
-    # 1. Initialize SQLite Database
+    # 1. Initialize Database (PostgreSQL if DATABASE_URL set, else SQLite)
     init_db()
-    print("✅ Database initialized successfully.")
+    db_mode = "PostgreSQL (Cloud Permanent)" if is_postgres() else "SQLite (Local)"
+    print(f"✅ Database initialized ({db_mode}).")
 
-    # 2. Check Bot Token
+    # 2. Start Embedded Web App / PWA / Healthcheck Server
+    start_web_server_in_background(PORT)
+    print(f"🌐 Web App & Mini App server listening on port {PORT}")
+
+    # 3. Check Bot Token
     if not TELEGRAM_BOT_TOKEN:
-        print("\n❌ ERROR: TELEGRAM_BOT_TOKEN is not set!")
-        print("Please create a .env file based on .env.example and insert your bot token from @BotFather.\n")
-        sys.exit(1)
+        print("\n⚠️ TELEGRAM_BOT_TOKEN is not set! Running Web App only on http://localhost:" + str(PORT))
+        import threading
+        threading.Event().wait()
+        return
 
-    # 3. Build Application
-    app = ApplicationBuilder().token(TELEGRAM_BOT_TOKEN).build()
+    # 4. Build Telegram Application
+    app = ApplicationBuilder().token(TELEGRAM_BOT_TOKEN).post_init(on_post_init).build()
 
-    # 4. Register Conversation Handlers
-    cycle_setup_handler = get_cycle_setup_handler()
-    app.add_handler(cycle_setup_handler)
-
-    transaction_flow_handler = get_transaction_flow_handler()
-    app.add_handler(transaction_flow_handler)
+    # 5. Register Conversation Handlers
+    app.add_handler(get_cycle_setup_handler())
+    app.add_handler(get_transaction_flow_handler())
+    app.add_handler(get_savings_flow_handler())
 
     currency_conv_handler = ConversationHandler(
         entry_points=[CallbackQueryHandler(handle_settings_callbacks, pattern="^curr_set_custom$")],
@@ -147,47 +192,46 @@ def main():
             CURRENCY_INPUT: [MessageHandler(filters.TEXT & ~filters.COMMAND, custom_currency_input)]
         },
         fallbacks=[CommandHandler("cancel", lambda u, c: ConversationHandler.END)],
-        allow_reentry=True
+        allow_reentry=True,
+        per_message=False
     )
     app.add_handler(currency_conv_handler)
 
-    # 5. Register Command Handlers
+    # 6. Register Command Handlers
     app.add_handler(CommandHandler("start", start_command))
     app.add_handler(CommandHandler("help", help_command))
+    app.add_handler(CommandHandler("app", app_command))
+    app.add_handler(CommandHandler("pin", pin_command))
     app.add_handler(CommandHandler("balance", check_balance_command))
     app.add_handler(CommandHandler("dashboard", show_current_dashboard))
+    app.add_handler(CommandHandler("trend", handle_trend_chart_request))
+    app.add_handler(CommandHandler("savings", show_savings_menu))
+    app.add_handler(CommandHandler("budgets", budgets_command))
+    app.add_handler(CommandHandler("budget", budgets_command))
+    app.add_handler(CommandHandler("installments", installments_command))
+    app.add_handler(CommandHandler("installment", installments_command))
+    app.add_handler(CommandHandler("ious", ious_command))
+    app.add_handler(CommandHandler("lent", lent_command))
+    app.add_handler(CommandHandler("borrowed", borrowed_command))
+    app.add_handler(CommandHandler("aisummary", handle_ai_summary))
+    app.add_handler(CommandHandler("ai", handle_ai_summary))
     app.add_handler(CommandHandler("statement", show_statement_menu))
     app.add_handler(CommandHandler("export", handle_csv_export))
     app.add_handler(CommandHandler("settings", show_settings_menu))
     app.add_handler(CommandHandler("e", quick_expense_command))
     app.add_handler(CommandHandler("c", quick_credit_command))
 
-    # 6. Register Central Callback Query Router
+    # 7. Register Routers & Error Handler
     app.add_handler(CallbackQueryHandler(generic_callback_router))
-
-    # 7. Register Reply Keyboard & Message Router
+    app.add_handler(MessageHandler(filters.PHOTO | filters.VOICE | filters.AUDIO, handle_media_entry))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, button_router))
-
-    # 8. Register Error Handler
     app.add_error_handler(error_handler)
 
-    # 9. Setup Daily Notification Job in JobQueue
-    if app.job_queue:
-        notification_time = time(hour=NOTIFICATION_HOUR, minute=NOTIFICATION_MINUTE)
-        app.job_queue.run_daily(
-            daily_cycle_check,
-            time=notification_time,
-            name="daily_cycle_check"
-        )
-        print(f"⏰ Daily cycle check scheduled at {NOTIFICATION_HOUR:02d}:{NOTIFICATION_MINUTE:02d} daily.")
-    else:
-        print("⚠️ Warning: JobQueue is not available. Scheduled daily alerts won't fire automatically.")
-
-    print(f"🚀 Bot is running and polling for updates! Press Ctrl+C to stop.")
+    print("🚀 Bot is running and polling for updates! Press Ctrl+C to stop.")
     if ALLOWED_USER_ID:
         print(f"🔒 Secured: Authorized user ID is set to {ALLOWED_USER_ID}.")
     else:
-        print("🔓 Notice: ALLOWED_USER_ID is not set in .env. The bot will accept commands from anyone.")
+        print("🌍 Multi-user open mode: Any Telegram user or Web user has their own isolated data.")
 
     app.run_polling()
 

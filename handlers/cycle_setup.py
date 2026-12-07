@@ -2,12 +2,13 @@ import logging
 import re
 from telegram import Update
 from telegram.ext import ContextTypes, ConversationHandler, CommandHandler, MessageHandler, CallbackQueryHandler, filters
-from config import WEEKEND_SHIFT
+from config import WEEKEND_SHIFT, CYCLE_DAY
 from cycle_manager import get_active_cycle, format_date_human, get_month_name
 from database import (
     get_or_create_user_settings,
     get_or_create_cycle,
     update_cycle_salary,
+    update_cycle_fixed_saving,
     get_cycle_by_id,
     get_previous_cycle,
     add_fixed_expense,
@@ -21,7 +22,7 @@ from keyboards import get_main_menu_keyboard, get_fixed_setup_keyboard
 logger = logging.getLogger(__name__)
 
 # Conversation states
-SALARY_INPUT, FIXED_INPUT = range(2)
+SALARY_INPUT, FIXED_SAVING_INPUT, FIXED_INPUT = range(3)
 
 async def start_cycle_setup(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Initiates the cycle setup process."""
@@ -29,8 +30,9 @@ async def start_cycle_setup(update: Update, context: ContextTypes.DEFAULT_TYPE):
     settings = get_or_create_user_settings(user.id)
     currency = settings.get("currency", "EGP")
     shift_dir = settings.get("weekend_shift", WEEKEND_SHIFT)
+    cycle_day = settings.get("cycle_day", CYCLE_DAY)
 
-    start_date, end_date, month_key = get_active_cycle(shift_direction=shift_dir)
+    start_date, end_date, month_key = get_active_cycle(shift_direction=shift_dir, cycle_day=cycle_day)
     cycle = get_or_create_cycle(user.id, month_key, start_date.isoformat(), end_date.isoformat())
     context.user_data['active_cycle_id'] = cycle['id']
 
@@ -55,11 +57,10 @@ async def start_cycle_setup(update: Update, context: ContextTypes.DEFAULT_TYPE):
     return SALARY_INPUT
 
 async def process_salary_input(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Saves salary and proceeds to fixed expenses."""
+    """Saves salary and asks for Fixed Monthly Saving."""
     user = update.effective_user
     text = update.message.text.strip()
 
-    # Extract numerical value
     clean_text = re.sub(r'[^\d.]', '', text)
     try:
         salary_amount = float(clean_text)
@@ -74,27 +75,62 @@ async def process_salary_input(update: Update, context: ContextTypes.DEFAULT_TYP
 
     cycle_id = context.user_data.get('active_cycle_id')
     update_cycle_salary(cycle_id, salary_amount)
+    cycle = get_cycle_by_id(cycle_id)
+    cur_saving = float(cycle.get('fixed_saving') or 0.0) if cycle else 0.0
 
     settings = get_or_create_user_settings(user.id)
     currency = settings.get("currency", "EGP")
 
-    # Check if there is a previous cycle with fixed expenses to offer copying
+    await update.message.reply_text(
+        f"✅ *Salary Saved:* {salary_amount:,.2f} {currency}\n\n"
+        f"🏦 *Fixed Monthly Saving* (automatically added to your Cumulative Savings Vault):\n"
+        f"Current Fixed Saving: *{cur_saving:,.2f} {currency}*\n\n"
+        f"Enter how much you want to save every month from this salary (e.g. `2000`, or `0` to skip):",
+        parse_mode="Markdown"
+    )
+    return FIXED_SAVING_INPUT
+
+
+async def process_fixed_saving_input(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Saves fixed monthly saving and proceeds to fixed expenses."""
+    user = update.effective_user
+    text = update.message.text.strip()
+    clean_text = re.sub(r'[^\d.]', '', text)
+    try:
+        fixed_saving = float(clean_text) if clean_text else 0.0
+        if fixed_saving < 0:
+            raise ValueError
+    except ValueError:
+        await update.message.reply_text(
+            "⚠️ Please enter a valid non-negative number for Fixed Monthly Saving (e.g. `2000` or `0`):",
+            parse_mode="Markdown"
+        )
+        return FIXED_SAVING_INPUT
+
+    cycle_id = context.user_data.get('active_cycle_id')
+    update_cycle_fixed_saving(cycle_id, fixed_saving)
+    cycle = get_cycle_by_id(cycle_id)
+    salary_amount = float(cycle['salary'])
+
+    settings = get_or_create_user_settings(user.id)
+    currency = settings.get("currency", "EGP")
+
     prev_cycle = get_previous_cycle(user.id, cycle_id)
     has_prev_fixed = False
     if prev_cycle:
         prev_fixed = get_fixed_expenses(prev_cycle['id'])
-        if prev_fixed:
+        if prev_fixed or float(prev_cycle.get('fixed_saving') or 0.0) > 0:
             has_prev_fixed = True
             context.user_data['prev_cycle_id'] = prev_cycle['id']
 
     current_fixed = get_fixed_expenses(cycle_id)
     total_fixed = sum(f['amount'] for f in current_fixed)
-    remain_after = salary_amount - total_fixed
+    remain_after = salary_amount - total_fixed - fixed_saving
 
     msg = (
-        f"✅ *Salary Saved:* {salary_amount:,.2f} {currency}\n\n"
+        f"✅ *Fixed Monthly Saving Saved:* {fixed_saving:,.2f} {currency}\n\n"
         f"🔒 *Fixed Expenses for this Cycle:*\n"
-        f"Current Total Fixed: *{total_fixed:,.2f} {currency}*\n"
+        f"Current Total Fixed Bills: *{total_fixed:,.2f} {currency}*\n"
         f"Remaining Discretionary: *{remain_after:,.2f} {currency}*\n\n"
         f"You can now add fixed expenses (Rent, Internet, Installments, Gym, etc.).\n"
         f"Send items in format: `<Item Name> <Amount>`\n"
@@ -163,8 +199,9 @@ async def process_fixed_input(update: Update, context: ContextTypes.DEFAULT_TYPE
     current_fixed = get_fixed_expenses(cycle_id)
     total_fixed = sum(f['amount'] for f in current_fixed)
     cycle = get_cycle_by_id(cycle_id)
-    salary = cycle['salary']
-    remaining = salary - total_fixed
+    salary = float(cycle['salary'])
+    fixed_saving = float(cycle.get('fixed_saving') or 0.0)
+    remaining = salary - total_fixed - fixed_saving
 
     items_list_str = "\n".join([f"• {f['title']}: {f['amount']:,.2f} {currency}" for f in current_fixed])
 
@@ -174,7 +211,8 @@ async def process_fixed_input(update: Update, context: ContextTypes.DEFAULT_TYPE
         f"{items_list_str}\n"
         f"━━━━━━━━━━━━━━━━━━\n"
         f"💵 Salary: *{salary:,.2f} {currency}*\n"
-        f"🔒 Total Fixed: *{total_fixed:,.2f} {currency}*\n"
+        f"🏦 Fixed Saving: *{fixed_saving:,.2f} {currency}*\n"
+        f"🔒 Total Fixed Bills: *{total_fixed:,.2f} {currency}*\n"
         f"✨ *Remaining Discretionary:* *{remaining:,.2f} {currency}*\n\n"
         f"Send more items or tap *✅ Finish & Save Cycle Setup* below:"
     )
@@ -204,19 +242,25 @@ async def handle_fixed_callbacks(update: Update, context: ContextTypes.DEFAULT_T
     if data == "fixed_copy_last":
         prev_cycle_id = context.user_data.get('prev_cycle_id')
         if prev_cycle_id:
+            prev_cycle = get_cycle_by_id(prev_cycle_id)
             copied = copy_fixed_expenses(prev_cycle_id, cycle_id)
+            prev_saving = float(prev_cycle.get('fixed_saving') or 0.0) if prev_cycle else 0.0
+            if prev_saving > 0:
+                update_cycle_fixed_saving(cycle_id, prev_saving)
             current_fixed = get_fixed_expenses(cycle_id)
             total_fixed = sum(f['amount'] for f in current_fixed)
             cycle = get_cycle_by_id(cycle_id)
-            remaining = cycle['salary'] - total_fixed
-            items_list_str = "\n".join([f"• {f['title']}: {f['amount']:,.2f} {currency}" for f in current_fixed])
+            fixed_saving = float(cycle.get('fixed_saving') or 0.0)
+            remaining = float(cycle['salary']) - total_fixed - fixed_saving
+            items_list_str = "\n".join([f"• {f['title']}: {f['amount']:,.2f} {currency}" for f in current_fixed]) or "• _(None)_"
 
             await query.edit_message_text(
-                f"✅ *Copied {copied} fixed expense items from previous month!*\n\n"
+                f"✅ *Copied {copied} fixed expense item(s) from previous month!*\n\n"
                 f"📋 *Current Fixed Expenses:*\n"
                 f"{items_list_str}\n"
                 f"━━━━━━━━━━━━━━━━━━\n"
-                f"🔒 Total Fixed: *{total_fixed:,.2f} {currency}*\n"
+                f"🏦 Fixed Saving: *{fixed_saving:,.2f} {currency}*\n"
+                f"🔒 Total Fixed Bills: *{total_fixed:,.2f} {currency}*\n"
                 f"✨ *Remaining Discretionary:* *{remaining:,.2f} {currency}*\n\n"
                 f"You can send more items, or tap Finish below:",
                 reply_markup=get_fixed_setup_keyboard(False),
@@ -248,6 +292,7 @@ async def handle_fixed_callbacks(update: Update, context: ContextTypes.DEFAULT_T
     elif data == "fixed_finish":
         summary = get_cycle_summary(cycle_id)
         salary = summary['salary']
+        fixed_saving = summary.get('fixed_saving', 0.0)
         total_fixed = summary['total_fixed']
         remaining = summary['remaining_after_fixed']
         month_name = get_month_name(summary['cycle']['month_key'])
@@ -255,14 +300,14 @@ async def handle_fixed_callbacks(update: Update, context: ContextTypes.DEFAULT_T
         finish_text = (
             f"🎉 *Cycle Setup Completed for {month_name}!* 🎉\n\n"
             f"💵 Monthly Salary: *{salary:,.2f} {currency}*\n"
+            f"🏦 Fixed Monthly Saving: *{fixed_saving:,.2f} {currency}*\n"
             f"🔒 Fixed Expenses: *{total_fixed:,.2f} {currency}*\n"
             f"━━━━━━━━━━━━━━━━━━━━━━\n"
             f"✨ *Available Spending Budget:* *{remaining:,.2f} {currency}*\n\n"
-            f"💡 *You're all set!* Start adding your everyday expenses during the month simply by texting:\n"
+            f"💡 *You're all set!* Your Fixed Saving is added to your Cumulative Savings Vault automatically. Start logging expenses anytime:\n"
             f"• `45 coffee`\n"
             f"• `120 groceries`\n"
-            f"• `+200 bonus`\n\n"
-            f"Your remaining balance will be calculated and reported back on every entry!"
+            f"• `+200 bonus`"
         )
 
         await query.message.reply_text(
@@ -294,6 +339,9 @@ def get_cycle_setup_handler() -> ConversationHandler:
         states={
             SALARY_INPUT: [
                 MessageHandler(filters.TEXT & ~filters.COMMAND, process_salary_input)
+            ],
+            FIXED_SAVING_INPUT: [
+                MessageHandler(filters.TEXT & ~filters.COMMAND, process_fixed_saving_input)
             ],
             FIXED_INPUT: [
                 CallbackQueryHandler(handle_fixed_callbacks, pattern="^fixed_"),

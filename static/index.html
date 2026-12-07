@@ -1,0 +1,2141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0f111a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <title>Salary Tracker</title>
+  <style>
+    :root {
+      --bg: #0f111a;
+      --surface: #191c2b;
+      --surface-2: #22263a;
+      --border: #2d324c;
+      --text: #f4f6fb;
+      --muted: #9aa3be;
+      --green: #3ddc97;
+      --red: #ff5c6c;
+      --purple: #9d7dff;
+      --cyan: #5ce1e6;
+      --amber: #ffb86c;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+    }
+
+    .app-shell {
+      width: 100%;
+      max-width: 480px;
+      min-height: 100vh;
+      background: var(--bg);
+      display: flex;
+      flex-direction: column;
+      position: relative;
+    }
+
+    @media (min-width: 520px) {
+      body { padding: 14px 10px; background: radial-gradient(circle at top, #1b1f33 0%, #0b0d14 70%); }
+      .app-shell {
+        min-height: 820px;
+        border: 1px solid var(--border);
+        border-radius: 26px;
+        box-shadow: 0 24px 70px rgba(0, 0, 0, 0.6);
+        overflow: hidden;
+      }
+    }
+
+    /* Auth Screen */
+    .auth-screen {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      padding: 28px 22px;
+      gap: 14px;
+    }
+    .auth-logo { font-size: 42px; text-align: center; }
+    .auth-screen h1 { font-size: 22px; text-align: center; }
+    .auth-screen p.subtitle { font-size: 13px; color: var(--muted); text-align: center; line-height: 1.45; margin-bottom: 4px; }
+
+    .auth-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      background: var(--surface);
+      padding: 4px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+    }
+    .auth-tab {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      padding: 9px;
+      border-radius: 9px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .auth-tab.active {
+      background: var(--purple);
+      color: #fff;
+    }
+
+    .auth-error {
+      background: rgba(255, 92, 108, 0.14);
+      border: 1px solid rgba(255, 92, 108, 0.4);
+      color: #ffb8c0;
+      font-size: 12px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      display: none;
+    }
+
+    /* Header */
+    header {
+      padding: 14px 16px 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      border-bottom: 1px solid rgba(255,255,255,0.04);
+    }
+    .brand h1 { font-size: 17px; font-weight: 700; }
+    .brand small { color: var(--muted); font-size: 11px; display: block; margin-top: 2px; }
+    .header-actions { display: flex; gap: 6px; align-items: center; }
+
+    select.month-select, .icon-btn {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 7px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      outline: none;
+    }
+    .icon-btn:hover { background: var(--surface-2); }
+
+    main {
+      flex: 1;
+      padding: 12px 15px 86px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 13px;
+    }
+
+    .tab-pane { display: none; flex-direction: column; gap: 13px; }
+    .tab-pane.active { display: flex; }
+
+    /* New Cycle Banner */
+    .setup-banner {
+      background: rgba(92, 225, 230, 0.12);
+      border: 1px solid rgba(92, 225, 230, 0.4);
+      border-radius: 14px;
+      padding: 12px 14px;
+      display: none;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      cursor: pointer;
+    }
+    .setup-banner.show { display: flex; }
+    .setup-banner strong { font-size: 13px; color: var(--cyan); display: block; }
+    .setup-banner span { font-size: 11px; color: var(--text); }
+
+    /* Hero Balance Card */
+    .balance-card {
+      background: linear-gradient(145deg, #21263d 0%, #171a29 100%);
+      border: 1px solid #323859;
+      border-radius: 20px;
+      padding: 18px;
+    }
+    .balance-top { display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: var(--muted); }
+    .cycle-pill {
+      background: rgba(92, 225, 230, 0.12);
+      color: var(--cyan);
+      padding: 3px 9px;
+      border-radius: 99px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .balance-amount { font-size: 31px; font-weight: 800; margin: 8px 0 4px; letter-spacing: -0.5px; }
+    .balance-amount.positive { color: var(--green); }
+    .balance-amount.warning { color: var(--amber); }
+    .balance-amount.negative { color: var(--red); }
+    .safe-daily { font-size: 12px; color: var(--muted); margin-bottom: 14px; }
+    .safe-daily strong { color: var(--text); }
+
+    .stats-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; }
+    .stat-box {
+      background: rgba(15, 17, 26, 0.55);
+      border: 1px solid rgba(255,255,255,0.05);
+      border-radius: 12px;
+      padding: 8px 5px;
+      text-align: center;
+    }
+    .stat-box span { display: block; font-size: 10px; color: var(--muted); margin-bottom: 3px; }
+    .stat-box strong { font-size: 12px; font-weight: 700; }
+
+    /* Cards & Forms */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 14px;
+    }
+    .card-title {
+      font-size: 13px;
+      font-weight: 700;
+      margin-bottom: 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .type-toggle {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      background: var(--bg);
+      padding: 4px;
+      border-radius: 12px;
+      margin-bottom: 10px;
+      border: 1px solid var(--border);
+    }
+    .type-btn {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      padding: 8px;
+      border-radius: 9px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .type-btn.active.expense { background: rgba(255, 92, 108, 0.18); color: var(--red); }
+    .type-btn.active.credit { background: rgba(61, 220, 151, 0.18); color: var(--green); }
+
+    .input-row { display: flex; gap: 8px; margin-bottom: 10px; }
+
+    input, select.cat-select {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 11px 12px;
+      font-size: 14px;
+      outline: none;
+      width: 100%;
+    }
+    input:focus, select.cat-select:focus { border-color: var(--purple); }
+    .amt-input { max-width: 118px; font-weight: 700; }
+
+    .auto-hint { font-size: 11px; color: var(--cyan); }
+
+    .primary-btn {
+      width: 100%;
+      background: linear-gradient(135deg, #7c5cff 0%, #5b8cff 100%);
+      color: #fff;
+      border: none;
+      border-radius: 12px;
+      padding: 12px;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .primary-btn:disabled { opacity: 0.6; cursor: wait; }
+
+    /* Transaction list */
+    .tx-list { display: flex; flex-direction: column; gap: 8px; }
+    .tx-item {
+      background: var(--surface-2);
+      border-radius: 13px;
+      padding: 10px 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+    .tx-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .tx-emoji {
+      width: 36px; height: 36px;
+      border-radius: 10px;
+      background: var(--surface);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 17px; flex-shrink: 0;
+    }
+    .tx-info { min-width: 0; }
+    .tx-note { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tx-meta { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .tx-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+    .tx-amt { font-size: 13px; font-weight: 700; }
+    .tx-amt.expense { color: var(--red); }
+    .tx-amt.credit { color: var(--green); }
+    .del-btn { background: transparent; border: none; color: var(--muted); cursor: pointer; font-size: 14px; padding: 4px; }
+
+    /* Dashboard */
+    .spotlight {
+      background: rgba(255, 92, 108, 0.1);
+      border: 1px solid rgba(255, 92, 108, 0.35);
+      border-radius: 16px;
+      padding: 14px;
+    }
+    .spotlight-tag { font-size: 10px; font-weight: 800; text-transform: uppercase; color: var(--red); }
+    .spotlight h3 { font-size: 15px; margin: 4px 0; }
+    .spotlight p { font-size: 12px; color: #ffd4d8; line-height: 1.45; }
+
+    .chart-wrap { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+    .cat-bars { display: flex; flex-direction: column; gap: 10px; width: 100%; }
+    .bar-head { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 4px; }
+    .bar-track { height: 8px; background: var(--bg); border-radius: 99px; overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 99px; }
+
+    /* Filters */
+    .filter-row { display: flex; gap: 6px; justify-content: space-between; align-items: center; }
+    .chip-group { display: flex; gap: 6px; }
+    .chip {
+      background: var(--surface); border: 1px solid var(--border); color: var(--muted);
+      border-radius: 99px; padding: 5px 11px; font-size: 11px; font-weight: 600; cursor: pointer;
+    }
+    .chip.active { background: var(--purple); color: #fff; border-color: var(--purple); }
+
+    /* Savings Vault */
+    .savings-hero {
+      background: linear-gradient(135deg, #162b2b 0%, #1c223b 100%);
+      border: 1px solid rgba(61, 220, 151, 0.35);
+      border-radius: 20px;
+      padding: 18px;
+      position: relative;
+      overflow: hidden;
+    }
+    .goal-track {
+      height: 8px;
+      background: rgba(255,255,255,0.08);
+      border-radius: 99px;
+      overflow: hidden;
+      margin-top: 8px;
+    }
+    .goal-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--green), var(--cyan));
+      border-radius: 99px;
+      transition: width 0.3s ease;
+    }
+    .collect-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      background: var(--bg);
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+    }
+    .collect-btn {
+      background: rgba(61, 220, 151, 0.16);
+      color: var(--green);
+      border: 1px solid rgba(61, 220, 151, 0.4);
+      border-radius: 9px;
+      padding: 6px 11px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .vault-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .secondary-btn {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 9px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .home-save-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 10px;
+      gap: 8px;
+    }
+    .save-pill-btn {
+      background: rgba(61, 220, 151, 0.15);
+      color: var(--green);
+      border: 1px solid rgba(61, 220, 151, 0.4);
+      border-radius: 99px;
+      padding: 5px 11px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    /* Card vs Cash Wallets */
+    .wallet-split {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .wallet-pill {
+      background: rgba(15, 17, 26, 0.55);
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 12px;
+      padding: 8px 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+    }
+    .wallet-pill span { color: var(--muted); font-size: 11px; }
+    .method-toggle {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+    .method-btn {
+      padding: 7px 10px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .method-btn.active.card { background: rgba(92, 225, 230, 0.16); color: var(--cyan); border-color: var(--cyan); }
+    .method-btn.active.cash { background: rgba(61, 220, 151, 0.16); color: var(--green); border-color: var(--green); }
+    .method-badge {
+      display: inline-block;
+      padding: 1px 6px;
+      border-radius: 6px;
+      font-size: 10px;
+      font-weight: 700;
+      margin-left: 4px;
+      background: rgba(255,255,255,0.06);
+      color: var(--text);
+    }
+
+    /* Bottom Nav */
+    nav.bottom-nav {
+      position: fixed;
+      bottom: 0;
+      width: 100%;
+      max-width: 480px;
+      background: rgba(25, 28, 43, 0.96);
+      backdrop-filter: blur(10px);
+      border-top: 1px solid var(--border);
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      padding: 8px 6px 12px;
+      z-index: 15;
+    }
+    @media (min-width: 520px) {
+      nav.bottom-nav { position: absolute; }
+    }
+    .nav-btn {
+      background: transparent; border: none; color: var(--muted);
+      display: flex; flex-direction: column; align-items: center; gap: 3px;
+      font-size: 11px; font-weight: 600; cursor: pointer;
+    }
+    .nav-btn span.ico { font-size: 18px; }
+    .nav-btn.active { color: var(--cyan); }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      bottom: 76px;
+      left: 50%; transform: translateX(-50%);
+      width: calc(100% - 32px); max-width: 440px;
+      background: #252a42; border: 1px solid var(--purple);
+      border-radius: 12px; padding: 10px 14px;
+      display: none; justify-content: space-between; align-items: center;
+      font-size: 12px; z-index: 25;
+    }
+    .toast.show { display: flex; }
+    .toast button {
+      background: rgba(255, 92, 108, 0.2); color: var(--red); border: none;
+      padding: 5px 10px; border-radius: 8px; font-weight: 700; cursor: pointer; font-size: 11px;
+    }
+
+    /* Modals */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(6, 8, 14, 0.8);
+      display: none; justify-content: center; align-items: flex-end; z-index: 30;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      width: 100%; max-width: 480px; max-height: 88vh;
+      background: var(--surface); border-top: 1px solid var(--border);
+      border-radius: 22px 22px 0 0; padding: 18px; overflow-y: auto;
+      display: flex; flex-direction: column; gap: 12px;
+    }
+    .modal-head { display: flex; justify-content: space-between; align-items: center; }
+    .modal-head h2 { font-size: 16px; }
+    .field-label { font-size: 12px; color: var(--muted); display: block; margin-bottom: 4px; }
+    .fixed-item {
+      display: flex; justify-content: space-between; align-items: center;
+      background: var(--bg); padding: 9px 12px; border-radius: 10px; font-size: 13px;
+    }
+    .empty-msg { text-align: center; color: var(--muted); font-size: 12px; padding: 16px 0; }
+    .divider { border-top: 1px solid var(--border); margin: 4px 0; }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- STANDALONE LOGIN / REGISTER SCREEN -->
+    <div id="authView" class="auth-screen" style="display:none;">
+      <div class="auth-logo">💼</div>
+      <h1>Salary Tracker</h1>
+      <p class="subtitle">Track your monthly salary cycle, fixed expenses, daily spending, and remaining balance from anywhere.</p>
+
+      <div class="auth-tabs">
+        <button id="tabLoginBtn" class="auth-tab active" onclick="setAuthMode('login')">Sign In</button>
+        <button id="tabRegBtn" class="auth-tab" onclick="setAuthMode('register')">Create Account</button>
+      </div>
+
+      <div id="authError" class="auth-error"></div>
+
+      <div>
+        <label class="field-label">Username</label>
+        <input id="authUsername" type="text" autocomplete="username" placeholder="e.g. hamza" />
+      </div>
+      <div>
+        <label class="field-label">Password</label>
+        <input id="authPassword" type="password" autocomplete="current-password" placeholder="At least 4 characters" onkeydown="if(event.key==='Enter' && authMode==='login') submitAuth()" />
+      </div>
+      <div id="confirmPwGroup" style="display:none;">
+        <label class="field-label">Confirm Password</label>
+        <input id="authPasswordConfirm" type="password" autocomplete="new-password" placeholder="Re-enter password" onkeydown="if(event.key==='Enter') submitAuth()" />
+      </div>
+
+      <button id="authSubmitBtn" class="primary-btn" onclick="submitAuth()">Sign In</button>
+    </div>
+
+    <!-- MAIN APP -->
+    <div id="appView" style="display:none; flex-direction:column; flex:1;">
+      <header>
+        <div class="brand">
+          <h1 id="headerBrandTitle">💼 Salary Tracker</h1>
+          <small id="cycleRangeLabel">Loading...</small>
+        </div>
+        <div class="header-actions">
+          <select id="monthSelect" class="month-select" onchange="switchMonth(this.value)"></select>
+          <button class="icon-btn" onclick="openSetupModal()" title="Cycle & Fixed Setup">💵</button>
+          <button class="icon-btn" onclick="openSettingsModal()" title="Settings">⚙️</button>
+        </div>
+      </header>
+
+      <main>
+        <!-- HOME -->
+        <section id="tab-home" class="tab-pane active">
+          <div id="newCycleBanner" class="setup-banner" onclick="openSetupModal()">
+            <div>
+              <strong>🔔 New Salary Cycle Started</strong>
+              <span>Tap here to enter this month's salary &amp; fixed expenses.</span>
+            </div>
+            <span style="font-size:18px;">→</span>
+          </div>
+
+          <div class="balance-card">
+            <div class="balance-top">
+              <span>REMAINING BALANCE</span>
+              <span class="cycle-pill" id="daysLeftPill">...</span>
+            </div>
+            <div id="balanceDisplay" class="balance-amount positive">0</div>
+            <div class="safe-daily" id="safeDailyDisplay"></div>
+            <div class="wallet-split">
+              <div class="wallet-pill"><span>💳 Card</span><strong id="cardBalanceVal" style="color:var(--cyan)">0</strong></div>
+              <div class="wallet-pill"><span>💵 Cash</span><strong id="cashBalanceVal" style="color:var(--green)">0</strong></div>
+            </div>
+            <div class="home-save-row">
+              <span id="homeSavedLine" style="font-size:11px; color:var(--green);"></span>
+              <button id="homeSaveBtn" class="save-pill-btn" onclick="saveCurrentMonthToVault()">🏦 Save Remaining to Vault</button>
+            </div>
+
+            <div class="stats-grid">
+              <div class="stat-box"><span>Salary</span><strong id="statSalary" style="color:var(--cyan)">0</strong></div>
+              <div class="stat-box"><span>Fixed</span><strong id="statFixed" style="color:var(--purple)">0</strong></div>
+              <div class="stat-box"><span>Credits</span><strong id="statCredits" style="color:var(--green)">0</strong></div>
+              <div class="stat-box"><span>Total Spent</span><strong id="statSpent" style="color:var(--red)">0</strong></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">
+              <span>⚡ Quick Log</span>
+              <div style="display:flex; align-items:center; gap:6px;">
+                <span id="autoBadge" class="auto-hint">Auto-category ready</span>
+                <button class="icon-btn" style="padding:4px 8px; font-size:11px" onclick="document.getElementById('receiptFileInput').click()" title="Scan Receipt Photo">📷 Scan</button>
+                <input id="receiptFileInput" type="file" accept="image/*" style="display:none" onchange="handleReceiptUpload(this)" />
+              </div>
+            </div>
+            <div class="type-toggle" style="grid-template-columns: 1fr 1fr 1fr;">
+              <button id="btnTypeExpense" class="type-btn active expense" onclick="setEntryType('expense')">➖ Expense</button>
+              <button id="btnTypeCredit" class="type-btn credit" onclick="setEntryType('credit')">➕ Credit</button>
+              <button id="btnTypeTransfer" class="type-btn" onclick="setEntryType('transfer')">🔄 ATM</button>
+            </div>
+            <div id="paymentMethodRow" class="method-toggle">
+              <button id="btnMethodCard" class="method-btn active card" onclick="setPaymentMethod('card')">💳 Card / Bank</button>
+              <button id="btnMethodCash" class="method-btn" onclick="setPaymentMethod('cash')">💵 Cash Money</button>
+            </div>
+            <div id="transferDirectionRow" style="display:none; margin-bottom:10px;">
+              <select id="transferDirection" class="cat-select">
+                <option value="card_to_cash" selected>🏧 ATM Withdrawal (💳 Card → 💵 Cash)</option>
+                <option value="cash_to_card">🏦 Deposit to Card (💵 Cash → 💳 Card)</option>
+              </select>
+            </div>
+            <div class="input-row">
+              <input id="txAmount" class="amt-input" type="number" min="0.01" step="any" placeholder="Amount" />
+              <input id="txNote" type="text" placeholder="Note (e.g. coffee, uber, bonus)" oninput="onNoteInput()" onkeydown="if(event.key==='Enter') addEntry()" />
+            </div>
+            <div id="categorySelectorRow" style="margin-bottom:10px;">
+              <select id="txCategory" class="cat-select">
+                <option value="auto" selected>✨ Auto-detect Category</option>
+                <option value="Food & Groceries">🍔 Food &amp; Groceries</option>
+                <option value="Transportation">🚗 Transportation</option>
+                <option value="Shopping">🛍️ Shopping</option>
+                <option value="Utilities & Bills">💡 Utilities &amp; Bills</option>
+                <option value="Health & Medical">🏥 Health &amp; Medical</option>
+                <option value="Entertainment">🎮 Entertainment</option>
+                <option value="Other">📦 Other</option>
+              </select>
+            </div>
+            <button id="btnSaveEntry" class="primary-btn" onclick="addEntry()">Save &amp; Update Balance</button>
+          </div>
+
+          <div id="homeBudgetAlerts" style="display:none; background:rgba(255,184,108,0.12); border:1px solid rgba(255,184,108,0.45); border-radius:14px; padding:10px 12px; font-size:12px; color:#ffe0b2;"></div>
+
+          <div class="card">
+            <div class="card-title">
+              <span>🕒 Recent Activity</span>
+              <span style="font-size:11px; color:var(--muted); cursor:pointer" onclick="switchTab('statement')">See all →</span>
+            </div>
+            <div id="recentList" class="tx-list"></div>
+          </div>
+        </section>
+
+        <!-- DASHBOARD -->
+        <section id="tab-dashboard" class="tab-pane">
+          <div id="highestCatCard" class="spotlight"></div>
+
+          <div class="card">
+            <div class="card-title">
+              <span>🤖 AI Financial Summary</span>
+              <button id="aiSummaryBtn" class="icon-btn" style="padding:5px 10px; font-size:11px" onclick="loadAiSummary()">✨ Analyze</button>
+            </div>
+            <div id="aiSummaryBody" style="font-size:13px; color:var(--muted); line-height:1.55; white-space:pre-line;">
+              Tap ✨ Analyze to generate an AI summary of your spending pace, top category, and savings plan.
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title"><span>💳 Card vs 💵 Cash Wallet</span></div>
+            <div class="wallet-split" style="margin-top:0;">
+              <div class="wallet-pill"><span>💳 Card Balance</span><strong id="dashCardBal" style="color:var(--cyan)">0</strong></div>
+              <div class="wallet-pill"><span>💵 Cash Balance</span><strong id="dashCashBal" style="color:var(--green)">0</strong></div>
+              <div class="wallet-pill"><span>💳 Card Spent</span><strong id="dashCardSpent" style="color:var(--red)">0</strong></div>
+              <div class="wallet-pill"><span>💵 Cash Spent</span><strong id="dashCashSpent" style="color:var(--amber)">0</strong></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">
+              <span>📊 Expense Breakdown</span>
+              <div style="display:flex; gap:5px; align-items:center;">
+                <button id="btnChartAll" class="chip active" style="padding:3px 8px; font-size:10px" onclick="setChartMode('all')">All</button>
+                <button id="btnChartDaily" class="chip" style="padding:3px 8px; font-size:10px" onclick="setChartMode('daily')">Daily</button>
+                <button class="icon-btn" style="padding:4px 8px; font-size:11px" onclick="openBudgetModal()">🎯 Caps</button>
+              </div>
+            </div>
+            <div class="chart-wrap">
+              <svg id="donutChart" width="160" height="160" viewBox="0 0 160 160"></svg>
+              <div id="categoryBars" class="cat-bars"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title"><span>📈 6-Month Trend (Salary · Spent · Saved)</span></div>
+            <div id="trendChartContainer" style="width:100%; overflow-x:auto;"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">
+              <span>📆 Installments &amp; Countdown</span>
+              <button class="icon-btn" style="padding:4px 8px; font-size:11px" onclick="openInstallmentModal()">➕ Add</button>
+            </div>
+            <div id="installmentsList" class="tx-list"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">
+              <span>🤝 Lent &amp; Borrowed (IOUs)</span>
+              <button class="icon-btn" style="padding:4px 8px; font-size:11px" onclick="openIouModal()">➕ Add</button>
+            </div>
+            <div id="iouSummaryLine" style="font-size:11px; color:var(--muted); margin-bottom:8px;"></div>
+            <div id="iousList" class="tx-list"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">
+              <span>🔒 Fixed Expenses</span>
+              <button class="icon-btn" style="padding:4px 8px; font-size:11px" onclick="openSetupModal()">Edit</button>
+            </div>
+            <div id="dashboardFixedList" class="tx-list"></div>
+          </div>
+        </section>
+
+        <!-- STATEMENT -->
+        <section id="tab-statement" class="tab-pane">
+          <div class="filter-row">
+            <div class="chip-group">
+              <button class="chip active" onclick="setFilter('all', this)">All</button>
+              <button class="chip" onclick="setFilter('expense', this)">Expenses</button>
+              <button class="chip" onclick="setFilter('credit', this)">Credits</button>
+              <button class="chip" onclick="setFilter('card', this)">💳 Card</button>
+              <button class="chip" onclick="setFilter('cash', this)">💵 Cash</button>
+              <button class="chip" onclick="setFilter('transfer', this)">🔄 ATM</button>
+            </div>
+            <button class="icon-btn" onclick="downloadCSV()">📥 CSV</button>
+          </div>
+
+          <div class="card">
+            <div class="card-title"><span>📜 Full Statement</span><span id="stmtCount" style="font-size:11px; color:var(--muted)">0 entries</span></div>
+            <div id="fullStatementList" class="tx-list"></div>
+          </div>
+        </section>
+
+        <!-- SAVINGS -->
+        <section id="tab-savings" class="tab-pane">
+          <div class="savings-hero">
+            <div class="balance-top">
+              <span>🏦 CUMULATIVE SAVINGS VAULT</span>
+              <span class="cycle-pill" id="savingsMonthsPill">0 months</span>
+            </div>
+            <div id="cumulativeSavingsDisplay" class="balance-amount positive">0</div>
+            <div id="savingsGoalRow" style="margin-top:8px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; font-size:12px; color:var(--muted);">
+                <span id="savingsGoalText">No savings goal set</span>
+                <button class="icon-btn" style="padding:4px 8px; font-size:11px" onclick="promptSavingsGoal()">🎯 Set Goal</button>
+              </div>
+              <div id="savingsGoalTrack" class="goal-track" style="display:none;">
+                <div id="savingsGoalFill" class="goal-fill" style="width:0%"></div>
+              </div>
+            </div>
+            <div class="stats-grid" style="grid-template-columns: repeat(3, 1fr);">
+              <div class="stat-box"><span>Fixed Savings</span><strong id="statFixedSaved" style="color:var(--cyan)">0</strong></div>
+              <div class="stat-box"><span>Extra Added</span><strong id="statSavedIn" style="color:var(--green)">0</strong></div>
+              <div class="stat-box"><span>Withdrawn</span><strong id="statSavedOut" style="color:var(--amber)">0</strong></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">
+              <span>✨ Optional: Add Remaining Balance</span>
+              <span id="collectibleTotalBadge" style="font-size:11px; color:var(--green); font-weight:700"></span>
+            </div>
+            <p style="font-size:11px; color:var(--muted); margin-bottom:10px; line-height:1.4;">
+              Your Fixed Monthly Savings are already counted automatically above. Optionally move any leftover remaining balance below:
+            </p>
+            <div class="vault-actions">
+              <button id="btnCollectPast" class="secondary-btn" onclick="collectAllMonths(false)">📦 Add Past Remaining</button>
+              <button id="btnCollectAll" class="collect-btn" style="padding:9px 10px;" onclick="collectAllMonths(true)">💰 Add All Remaining</button>
+            </div>
+            <div id="collectibleList" class="tx-list"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-title"><span>➕ Deposit / Withdraw Savings</span></div>
+            <div class="type-toggle">
+              <button id="btnSavDeposit" class="type-btn active credit" onclick="setSavingsType('deposit')">➕ Deposit</button>
+              <button id="btnSavWithdraw" class="type-btn" onclick="setSavingsType('withdraw')">➖ Withdraw</button>
+            </div>
+            <div class="input-row">
+              <input id="savAmount" class="amt-input" type="number" min="0.01" step="any" placeholder="Amount" />
+              <input id="savNote" type="text" placeholder="Note (e.g. Emergency fund, Gold)" onkeydown="if(event.key==='Enter') submitSavingsEntry()" />
+            </div>
+            <label id="savDeductLabel" style="display:flex; align-items:center; gap:8px; font-size:12px; color:var(--muted); margin-bottom:10px; cursor:pointer;">
+              <input id="savDeductCheck" type="checkbox" checked style="width:auto;" />
+              <span>Deduct from selected month's remaining balance (<span id="savCycleLabel">current</span>)</span>
+            </label>
+            <button id="btnSaveVault" class="primary-btn" onclick="submitSavingsEntry()">Save to Cumulative Vault</button>
+          </div>
+
+          <div class="card">
+            <div class="card-title"><span>🗓️ Cumulative Savings by Month</span></div>
+            <div id="savingsByMonthList" class="tx-list"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-title"><span>🕒 Savings Vault History</span></div>
+            <div id="savingsHistoryList" class="tx-list"></div>
+          </div>
+        </section>
+      </main>
+
+      <div id="toast" class="toast">
+        <span id="toastText">Saved!</span>
+        <button onclick="undoLast()">❌ Undo</button>
+      </div>
+
+      <nav class="bottom-nav">
+        <button class="nav-btn active" data-tab="home" onclick="switchTab('home')"><span class="ico">🏠</span>Home</button>
+        <button class="nav-btn" data-tab="dashboard" onclick="switchTab('dashboard')"><span class="ico">📊</span>Dashboard</button>
+        <button class="nav-btn" data-tab="statement" onclick="switchTab('statement')"><span class="ico">📜</span>Statement</button>
+        <button class="nav-btn" data-tab="savings" onclick="switchTab('savings')"><span class="ico">🏦</span>Savings</button>
+      </nav>
+    </div>
+
+    <!-- CYCLE SETUP MODAL -->
+    <div id="setupModal" class="modal-backdrop">
+      <div class="modal">
+        <div class="modal-head">
+          <h2 id="setupModalTitle">💵 Cycle Setup</h2>
+          <button class="icon-btn" onclick="closeModal('setupModal')">✕</button>
+        </div>
+        <div>
+          <label class="field-label">Monthly Salary</label>
+          <input id="setupSalaryInput" type="number" min="0" step="any" />
+        </div>
+        <div>
+          <label class="field-label">🏦 Fixed Monthly Saving (auto-added to Cumulative Savings)</label>
+          <input id="setupFixedSavingInput" type="number" min="0" step="any" placeholder="0" />
+        </div>
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <span style="font-size:12px; color:var(--muted)">Fixed Expenses</span>
+          <button class="icon-btn" style="font-size:11px; padding:4px 8px" onclick="copyPrevFixed()">📋 Copy Prev Month</button>
+        </div>
+        <div class="input-row" style="margin-bottom:0">
+          <input id="newFixedTitle" type="text" placeholder="Note (e.g. Rent)" />
+          <input id="newFixedAmt" class="amt-input" type="number" min="1" step="any" placeholder="Amount" />
+          <button class="icon-btn" onclick="addFixedDraft()">➕</button>
+        </div>
+        <div id="modalFixedList" class="tx-list"></div>
+        <button class="primary-btn" onclick="saveCycleSetup()">✅ Save Cycle</button>
+      </div>
+    </div>
+
+    <!-- SETTINGS MODAL -->
+    <div id="settingsModal" class="modal-backdrop">
+      <div class="modal">
+        <div class="modal-head">
+          <h2>⚙️ Account &amp; Cycle Settings</h2>
+          <button class="icon-btn" onclick="closeModal('settingsModal')">✕</button>
+        </div>
+        <div>
+          <label class="field-label">Currency (e.g. EGP, USD, SAR, AED)</label>
+          <input id="setCurrency" type="text" maxlength="6" />
+        </div>
+        <div>
+          <label class="field-label">Salary Cycle Day (1 - 28)</label>
+          <input id="setCycleDay" type="number" min="1" max="28" />
+        </div>
+        <div>
+          <label class="field-label">If Salary Day is Fri / Sat</label>
+          <select id="setWeekendShift" class="cat-select">
+            <option value="previous">Preceding Thursday (Recommended)</option>
+            <option value="next">Following Sunday</option>
+          </select>
+        </div>
+        <button class="primary-btn" onclick="saveSettings()">✅ Save Preferences</button>
+
+        <div id="passwordSection" style="display:none; flex-direction:column; gap:8px;">
+          <div class="divider"></div>
+          <span style="font-size:12px; font-weight:700;">🔐 Change Password</span>
+          <input id="curPw" type="password" placeholder="Current password" />
+          <input id="newPw" type="password" placeholder="New password (min 4 chars)" />
+          <button class="icon-btn" style="padding:10px; text-align:center;" onclick="updatePassword()">Update Password</button>
+        </div>
+
+        <div class="divider"></div>
+        <button class="icon-btn" style="padding:10px; text-align:center; color:var(--red)" onclick="logout()">Sign Out</button>
+      </div>
+    </div>
+
+    <!-- CATEGORY BUDGET CAPS MODAL -->
+    <div id="budgetModal" class="modal-backdrop">
+      <div class="modal">
+        <div class="modal-head">
+          <h2>🎯 Category Budget Caps</h2>
+          <button class="icon-btn" onclick="closeModal('budgetModal')">✕</button>
+        </div>
+        <p style="font-size:12px; color:var(--muted);">Set monthly limits per category (0 to remove). You'll be alerted at 80% and 100%.</p>
+        <div id="budgetModalInputs" class="tx-list"></div>
+        <button class="primary-btn" onclick="saveAllBudgets()">✅ Save Caps</button>
+      </div>
+    </div>
+
+    <!-- ADD INSTALLMENT MODAL -->
+    <div id="installmentModal" class="modal-backdrop">
+      <div class="modal">
+        <div class="modal-head">
+          <h2>📆 Add Installment</h2>
+          <button class="icon-btn" onclick="closeModal('installmentModal')">✕</button>
+        </div>
+        <div>
+          <label class="field-label">Title (e.g. Phone ValU, Car, Laptop)</label>
+          <input id="instTitle" type="text" placeholder="e.g. iPhone ValU" />
+        </div>
+        <div class="input-row" style="margin-bottom:0">
+          <div style="flex:1">
+            <label class="field-label">Monthly Amount</label>
+            <input id="instAmount" type="number" min="1" step="any" placeholder="1500" />
+          </div>
+          <div style="flex:1">
+            <label class="field-label">Total Months</label>
+            <input id="instMonths" type="number" min="1" max="120" value="12" />
+          </div>
+        </div>
+        <div class="input-row" style="margin-bottom:0">
+          <div style="flex:1">
+            <label class="field-label">Current Month #</label>
+            <input id="instCurrent" type="number" min="1" value="1" />
+          </div>
+          <div style="flex:1">
+            <label class="field-label">Wallet</label>
+            <select id="instMethod" class="cat-select">
+              <option value="card" selected>💳 Card / Bank</option>
+              <option value="cash">💵 Cash</option>
+            </select>
+          </div>
+        </div>
+        <button class="primary-btn" onclick="saveInstallment()">✅ Save Installment</button>
+      </div>
+    </div>
+
+    <!-- ADD IOU MODAL -->
+    <div id="iouModal" class="modal-backdrop">
+      <div class="modal">
+        <div class="modal-head">
+          <h2>🤝 Add Lent / Borrowed</h2>
+          <button class="icon-btn" onclick="closeModal('iouModal')">✕</button>
+        </div>
+        <div>
+          <label class="field-label">Type</label>
+          <select id="iouDir" class="cat-select">
+            <option value="lent" selected>📤 I Lent Money (Someone owes me)</option>
+            <option value="borrowed">📥 I Borrowed Money (I owe someone)</option>
+          </select>
+        </div>
+        <div class="input-row" style="margin-bottom:0">
+          <input id="iouPerson" type="text" placeholder="Person (e.g. Ahmed)" />
+          <input id="iouAmount" class="amt-input" type="number" min="1" step="any" placeholder="Amount" />
+        </div>
+        <div class="input-row" style="margin-bottom:0">
+          <select id="iouMethod" class="cat-select" style="flex:1">
+            <option value="cash" selected>💵 Cash</option>
+            <option value="card">💳 Card</option>
+          </select>
+          <input id="iouNote" type="text" style="flex:1.5" placeholder="Note (optional)" />
+        </div>
+        <button class="primary-btn" onclick="saveIou()">✅ Save Entry</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
+
+    const TOKEN_KEY = "salary_tracker_jwt_v1";
+    const CAT_META = {
+      "Food & Groceries": { emoji: "🍔", color: "#ff5c6c", kw: ["coffee", "tea", "cafe", "breakfast", "lunch", "dinner", "food", "groceries", "supermarket", "burger", "pizza", "shawarma"] },
+      "Transportation":   { emoji: "🚗", color: "#ffb86c", kw: ["uber", "careem", "taxi", "gas", "petrol", "fuel", "bus", "metro", "parking", "car"] },
+      "Shopping":         { emoji: "🛍️", color: "#5ce1e6", kw: ["amazon", "noon", "clothes", "shoes", "shirt", "shopping", "mall"] },
+      "Utilities & Bills":{ emoji: "💡", color: "#9d7dff", kw: ["electricity", "water", "internet", "wifi", "bill", "recharge", "mobile", "phone"] },
+      "Health & Medical": { emoji: "🏥", color: "#3ddc97", kw: ["pharmacy", "medicine", "doctor", "clinic", "hospital", "dentist"] },
+      "Entertainment":    { emoji: "🎮", color: "#ff79c6", kw: ["cinema", "movie", "netflix", "spotify", "game", "outing", "trip"] },
+      "Other":            { emoji: "📦", color: "#7f8aa8", kw: [] },
+      "Income / Credit":  { emoji: "💵", color: "#3ddc97", kw: [] }
+    };
+
+    let appState = null;
+    let authMode = "login";
+    let entryType = "expense";
+    let paymentMethod = "card";
+    let savingsType = "deposit";
+    let stmtFilter = "all";
+    let chartMode = "all";
+    let lastCreatedTxId = null;
+    let draftFixed = [];
+
+    function getToken() { return localStorage.getItem(TOKEN_KEY) || ""; }
+    function setToken(t) { localStorage.setItem(TOKEN_KEY, t); }
+    function clearToken() { localStorage.removeItem(TOKEN_KEY); }
+
+    async function api(path, opts = {}) {
+      const headers = { "Content-Type": "application/json", ...(opts.headers || {}) };
+      const token = getToken();
+      if (token) headers["Authorization"] = "Bearer " + token;
+      const res = await fetch(path, { ...opts, headers });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (res.status === 401 && path.startsWith("/api/bootstrap")) {
+          clearToken();
+          showAuth();
+        }
+        throw new Error(data.error || "Request failed");
+      }
+      return data;
+    }
+
+    function setAuthMode(mode) {
+      authMode = mode;
+      document.getElementById("tabLoginBtn").classList.toggle("active", mode === "login");
+      document.getElementById("tabRegBtn").classList.toggle("active", mode === "register");
+      document.getElementById("confirmPwGroup").style.display = mode === "register" ? "block" : "none";
+      document.getElementById("authSubmitBtn").textContent = mode === "register" ? "Create Account" : "Sign In";
+      document.getElementById("authError").style.display = "none";
+    }
+
+    async function initApp() {
+      const urlParams = new URLSearchParams(window.location.search);
+      const magic = urlParams.get("t");
+      if (magic) {
+        try {
+          const authRes = await fetch("/api/auth/magic", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ token: magic })
+          });
+          if (authRes.ok) {
+            const authData = await authRes.json();
+            setToken(authData.token);
+            window.history.replaceState({}, "", "/");
+          }
+        } catch {}
+      }
+
+      if (!getToken()) {
+        showAuth();
+        return;
+      }
+
+      try {
+        await loadBootstrap();
+      } catch {
+        showAuth();
+      }
+    }
+
+    function showAuth(msg = "") {
+      document.getElementById("authView").style.display = "flex";
+      document.getElementById("appView").style.display = "none";
+      const errEl = document.getElementById("authError");
+      if (msg) { errEl.textContent = msg; errEl.style.display = "block"; }
+      else errEl.style.display = "none";
+    }
+
+    async function submitAuth() {
+      const username = document.getElementById("authUsername").value.trim();
+      const password = document.getElementById("authPassword").value;
+      const confirmPw = document.getElementById("authPasswordConfirm").value;
+
+      if (authMode === "register" && password !== confirmPw) {
+        showAuth("Passwords do not match.");
+        return;
+      }
+
+      const btn = document.getElementById("authSubmitBtn");
+      btn.disabled = true;
+      try {
+        const endpoint = authMode === "register" ? "/api/auth/register" : "/api/auth/login";
+        const res = await api(endpoint, {
+          method: "POST",
+          body: JSON.stringify({ username, password })
+        });
+        setToken(res.token);
+        document.getElementById("authPassword").value = "";
+        document.getElementById("authPasswordConfirm").value = "";
+        await loadBootstrap();
+      } catch (e) {
+        showAuth(e.message);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    function logout() {
+      clearToken();
+      closeModal("settingsModal");
+      showAuth();
+    }
+
+    async function loadBootstrap(cycleId = null) {
+      const q = cycleId ? `?cycle_id=${cycleId}` : "";
+      appState = await api("/api/bootstrap" + q);
+      document.getElementById("authView").style.display = "none";
+      document.getElementById("appView").style.display = "flex";
+      renderAll();
+    }
+
+    function fmt(n) {
+      return Number(n || 0).toLocaleString("en-US", { maximumFractionDigits: 2 });
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+    }
+
+    function detectLocalCategory(note) {
+      const lower = note.toLowerCase();
+      for (const [cat, meta] of Object.entries(CAT_META)) {
+        if (meta.kw.some(k => new RegExp("\\b" + k + "\\b").test(lower))) return cat;
+      }
+      return "Other";
+    }
+
+    function onNoteInput() {
+      if (entryType !== "expense") return;
+      const note = document.getElementById("txNote").value;
+      const detected = detectLocalCategory(note);
+      document.getElementById("autoBadge").textContent = note.trim() ? `Auto: ${CAT_META[detected].emoji} ${detected}` : "Auto-category ready";
+    }
+
+    function setPaymentMethod(method) {
+      paymentMethod = method;
+      document.getElementById("btnMethodCard").className = "method-btn " + (method === "card" ? "active card" : "");
+      document.getElementById("btnMethodCash").className = "method-btn " + (method === "cash" ? "active cash" : "");
+    }
+
+    function setEntryType(type) {
+      entryType = type;
+      document.getElementById("btnTypeExpense").className = "type-btn " + (type === "expense" ? "active expense" : "");
+      document.getElementById("btnTypeCredit").className = "type-btn " + (type === "credit" ? "active credit" : "");
+      document.getElementById("btnTypeTransfer").className = "type-btn " + (type === "transfer" ? "active" : "");
+      if (type === "transfer") {
+        document.getElementById("btnTypeTransfer").style.background = "rgba(92,225,230,0.16)";
+        document.getElementById("btnTypeTransfer").style.color = "var(--cyan)";
+        document.getElementById("btnTypeTransfer").style.borderColor = "var(--cyan)";
+      } else {
+        document.getElementById("btnTypeTransfer").style = "";
+      }
+      document.getElementById("paymentMethodRow").style.display = type === "transfer" ? "none" : "grid";
+      document.getElementById("transferDirectionRow").style.display = type === "transfer" ? "block" : "none";
+      document.getElementById("categorySelectorRow").style.display = type === "expense" ? "block" : "none";
+      document.getElementById("autoBadge").textContent = type === "transfer"
+        ? "Moves between Card & Cash"
+        : (type === "credit" ? "Adds to balance" : "Auto-category ready");
+      document.getElementById("btnSaveEntry").textContent = type === "transfer"
+        ? "Transfer Between Card & Cash"
+        : "Save & Update Balance";
+    }
+
+    async function addEntry() {
+      const amtEl = document.getElementById("txAmount");
+      const noteEl = document.getElementById("txNote");
+      const amount = parseFloat(amtEl.value);
+      const note = noteEl.value.trim();
+      if (!amount || amount <= 0) { amtEl.focus(); return; }
+
+      const btn = document.getElementById("btnSaveEntry");
+      btn.disabled = true;
+      try {
+        const curr = appState.settings.currency;
+        if (entryType === "transfer") {
+          const dir = document.getElementById("transferDirection").value;
+          const from_method = dir === "card_to_cash" ? "card" : "cash";
+          const to_method = dir === "card_to_cash" ? "cash" : "card";
+          appState = await api("/api/transfers", {
+            method: "POST",
+            body: JSON.stringify({
+              cycle_id: appState.selected_cycle.id,
+              from_method,
+              to_method,
+              amount,
+              note
+            })
+          });
+          amtEl.value = "";
+          noteEl.value = "";
+          renderAll();
+          showToast(`Moved ${fmt(amount)} ${curr} (${from_method === "card" ? "💳→💵" : "💵→💳"})`);
+          return;
+        }
+
+        const category = entryType === "credit" ? "Income / Credit" : document.getElementById("txCategory").value;
+        appState = await api("/api/transactions", {
+          method: "POST",
+          body: JSON.stringify({
+            cycle_id: appState.selected_cycle.id,
+            type: entryType,
+            amount,
+            note,
+            category,
+            payment_method: paymentMethod
+          })
+        });
+        lastCreatedTxId = appState.created_transaction_id;
+        amtEl.value = "";
+        noteEl.value = "";
+        document.getElementById("txCategory").value = "auto";
+        document.getElementById("autoBadge").textContent = "Auto-category ready";
+        renderAll();
+        const mTag = paymentMethod === "cash" ? "💵" : "💳";
+        showToast(`${mTag} ${entryType === "expense" ? "-" : "+"}${fmt(amount)} ${curr}`);
+      } catch (e) {
+        alert(e.message);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function deleteTx(txId) {
+      try {
+        appState = await api(`/api/transactions/${txId}?cycle_id=${appState.selected_cycle.id}`, { method: "DELETE" });
+        renderAll();
+      } catch (e) {
+        alert(e.message);
+      }
+    }
+
+    async function undoLast() {
+      if (!lastCreatedTxId) return;
+      const id = lastCreatedTxId;
+      lastCreatedTxId = null;
+      document.getElementById("toast").classList.remove("show");
+      await deleteTx(id);
+    }
+
+    function showToast(text) {
+      const toast = document.getElementById("toast");
+      document.getElementById("toastText").textContent = text;
+      toast.classList.add("show");
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => toast.classList.remove("show"), 5000);
+    }
+
+    function switchMonth(cid) { loadBootstrap(cid); }
+
+    function switchTab(tabName) {
+      document.querySelectorAll(".tab-pane").forEach(p => p.classList.remove("active"));
+      document.getElementById("tab-" + tabName).classList.add("active");
+      document.querySelectorAll(".nav-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tabName));
+    }
+
+    function setFilter(f, btn) {
+      stmtFilter = f;
+      document.querySelectorAll(".chip").forEach(c => c.classList.remove("active"));
+      btn.classList.add("active");
+      renderStatement();
+    }
+
+    function renderTxItem(t) {
+      if (t.is_transfer) {
+        const ts = String(t.timestamp || "").slice(0, 16);
+        const arrow = t.from_method === "card" ? "💳 Card → 💵 Cash" : "💵 Cash → 💳 Card";
+        return `
+          <div class="tx-item">
+            <div class="tx-left">
+              <div class="tx-emoji">🔄</div>
+              <div class="tx-info">
+                <div class="tx-note">${escapeHtml(t.note)}</div>
+                <div class="tx-meta">${arrow} · ${escapeHtml(ts)}</div>
+              </div>
+            </div>
+            <div class="tx-right">
+              <span class="tx-amt" style="color:var(--cyan)">${fmt(t.amount)}</span>
+              <button class="del-btn" onclick="deleteTransfer(${t.id})">🗑️</button>
+            </div>
+          </div>
+        `;
+      }
+      const meta = CAT_META[t.category] || CAT_META["Other"];
+      const sign = t.type === "expense" ? "-" : "+";
+      const ts = String(t.timestamp || "").slice(0, 16);
+      const methodBadge = (t.payment_method || "card") === "cash" ? "💵 Cash" : "💳 Card";
+      return `
+        <div class="tx-item">
+          <div class="tx-left">
+            <div class="tx-emoji">${meta.emoji}</div>
+            <div class="tx-info">
+              <div class="tx-note">${escapeHtml(t.note)} <span class="method-badge">${methodBadge}</span></div>
+              <div class="tx-meta">${escapeHtml(t.category)} · ${escapeHtml(ts)}</div>
+            </div>
+          </div>
+          <div class="tx-right">
+            <span class="tx-amt ${t.type}">${sign}${fmt(t.amount)}</span>
+            <button class="del-btn" onclick="deleteTx(${t.id})">🗑️</button>
+          </div>
+        </div>
+      `;
+    }
+
+    async function deleteTransfer(trId) {
+      try {
+        appState = await api(`/api/transfers/${trId}?cycle_id=${appState.selected_cycle.id}`, { method: "DELETE" });
+        renderAll();
+      } catch (e) {
+        alert(e.message);
+      }
+    }
+
+    function renderAll() {
+      const { username, needs_cycle_setup, settings, selected_cycle, progress, cycles, summary, transactions } = appState;
+      const curr = settings.currency;
+
+      document.getElementById("headerBrandTitle").textContent = username ? `💼 ${username}` : "💼 Salary Tracker";
+      document.getElementById("newCycleBanner").classList.toggle("show", Boolean(needs_cycle_setup));
+
+      document.getElementById("monthSelect").innerHTML = cycles
+        .map(c => `<option value="${c.id}" ${c.id === selected_cycle.id ? "selected" : ""}>${escapeHtml(c.month_name)}</option>`)
+        .join("");
+
+      document.getElementById("cycleRangeLabel").textContent = `${selected_cycle.cycle_start} → ${selected_cycle.cycle_end} (Day ${settings.cycle_day})`;
+      document.getElementById("daysLeftPill").textContent = progress.days_remaining > 0 ? `${progress.days_remaining} days left` : "Cycle Ended";
+
+      const bal = summary.remaining_balance;
+      const balEl = document.getElementById("balanceDisplay");
+      balEl.textContent = `${fmt(bal)} ${curr}`;
+      balEl.className = "balance-amount " + (bal <= 0 ? "negative" : bal < summary.salary * 0.2 ? "warning" : "positive");
+
+      const safeDaily = progress.days_remaining > 0 && bal > 0 ? bal / progress.days_remaining : 0;
+      document.getElementById("safeDailyDisplay").innerHTML = progress.days_remaining > 0
+        ? `Safe daily spend: <strong>${fmt(safeDaily)} ${curr}/day</strong>`
+        : `Final cycle balance`;
+
+      const savedLine = document.getElementById("homeSavedLine");
+      const saveBtn = document.getElementById("homeSaveBtn");
+      if (summary.fixed_saving > 0 && summary.extra_saved > 0) {
+        savedLine.textContent = `🏦 Fixed Saving: ${fmt(summary.fixed_saving)} + Extra: ${fmt(summary.extra_saved)} ${curr}`;
+      } else if (summary.fixed_saving > 0) {
+        savedLine.textContent = `🏦 Fixed Saving: ${fmt(summary.fixed_saving)} ${curr}`;
+      } else if (summary.total_saved > 0) {
+        savedLine.textContent = `🏦 Saved this month: ${fmt(summary.total_saved)} ${curr}`;
+      } else {
+        savedLine.textContent = "";
+      }
+      saveBtn.textContent = "🏦 + Add Remaining (Optional)";
+      saveBtn.style.display = bal > 0 ? "inline-block" : "none";
+
+      document.getElementById("cardBalanceVal").textContent = `${fmt(summary.card_balance)} ${curr}`;
+      document.getElementById("cashBalanceVal").textContent = `${fmt(summary.cash_balance)} ${curr}`;
+      document.getElementById("dashCardBal").textContent = `${fmt(summary.card_balance)} ${curr}`;
+      document.getElementById("dashCashBal").textContent = `${fmt(summary.cash_balance)} ${curr}`;
+      document.getElementById("dashCardSpent").textContent = `${fmt(summary.card_expenses)} ${curr}`;
+      document.getElementById("dashCashSpent").textContent = `${fmt(summary.cash_expenses)} ${curr}`;
+
+      document.getElementById("statSalary").textContent = fmt(summary.salary);
+      document.getElementById("statFixed").textContent = fmt((summary.total_fixed || 0) + (summary.total_installments || 0));
+      document.getElementById("statCredits").textContent = fmt((summary.total_credits || 0) + (summary.iou_inflow || 0));
+      document.getElementById("statSpent").textContent = fmt(summary.total_outflow ?? ((summary.total_fixed || 0) + (summary.total_installments || 0) + (summary.total_variable || 0) + (summary.iou_outflow || 0)));
+
+      const recentAll = [
+        ...(transactions || []).map(t => ({ ...t, is_transfer: false })),
+        ...(appState.transfers || []).map(t => ({ ...t, is_transfer: true }))
+      ].sort((a, b) => String(b.timestamp || "").localeCompare(String(a.timestamp || "")));
+
+      document.getElementById("recentList").innerHTML = recentAll.length
+        ? recentAll.slice(0, 5).map(renderTxItem).join("")
+        : `<div class="empty-msg">No entries yet. Add your first expense above!</div>`;
+
+      renderDashboard(summary, curr);
+      renderStatement();
+      renderSavings();
+      renderBudgetAlerts(summary, curr);
+      resetAiSummaryCard();
+    }
+
+    function renderBudgetAlerts(summary, curr) {
+      const box = document.getElementById("homeBudgetAlerts");
+      const alerts = summary.budget_alerts || [];
+      if (!alerts.length) {
+        box.style.display = "none";
+        return;
+      }
+      box.style.display = "block";
+      box.innerHTML = alerts.map(a => {
+        const icon = a.status === "over" ? "🚨" : "⚠️";
+        return `<div>${icon} <strong>${escapeHtml(a.category)}</strong>: ${fmt(a.spent)} / ${fmt(a.limit)} ${curr} (${a.percentage}%)</div>`;
+      }).join("");
+    }
+
+    function resetAiSummaryCard() {
+      const body = document.getElementById("aiSummaryBody");
+      const btn = document.getElementById("aiSummaryBtn");
+      if (body && btn) {
+        btn.disabled = false;
+        btn.textContent = "✨ Analyze";
+        body.style.color = "var(--muted)";
+        body.textContent = "Tap ✨ Analyze to generate an AI summary of your spending pace, top category, and savings plan.";
+      }
+    }
+
+    async function loadAiSummary() {
+      const body = document.getElementById("aiSummaryBody");
+      const btn = document.getElementById("aiSummaryBtn");
+      btn.disabled = true;
+      btn.textContent = "⏳ Thinking...";
+      body.style.color = "var(--muted)";
+      body.textContent = "Analyzing your salary cycle and transactions...";
+      try {
+        const res = await api("/api/ai-summary", {
+          method: "POST",
+          body: JSON.stringify({ cycle_id: appState.selected_cycle.id })
+        });
+        const badge = res.provider === "gemini"
+          ? `✨ Gemini AI (${res.model})`
+          : (res.provider === "openai" ? `✨ OpenAI (${res.model})` : "🧠 Smart Analyzer");
+        body.style.color = "var(--text)";
+        body.innerHTML = `<div style="font-size:11px; color:var(--cyan); margin-bottom:8px; font-weight:600">${escapeHtml(badge)}</div>` +
+          escapeHtml(res.summary_text || "No summary available.");
+      } catch (e) {
+        body.style.color = "var(--red)";
+        body.textContent = "Could not generate AI summary: " + e.message;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "🔄 Refresh";
+      }
+    }
+
+    function setChartMode(mode) {
+      chartMode = mode;
+      document.getElementById("btnChartAll").classList.toggle("active", mode === "all");
+      document.getElementById("btnChartDaily").classList.toggle("active", mode === "daily");
+      if (appState) renderDashboard(appState.summary, appState.settings.currency);
+    }
+
+    function renderDashboard(summary, curr) {
+      const spot = document.getElementById("highestCatCard");
+      const top = summary.highest_category;
+      if (top) {
+        const meta = CAT_META[top.category] || CAT_META["Other"];
+        spot.style.display = "block";
+        spot.innerHTML = `
+          <div class="spotlight-tag">🚨 Highest Spending Category</div>
+          <h3>${meta.emoji} ${escapeHtml(top.category)} — ${fmt(top.total)} ${curr} (${top.percentage.toFixed(1)}%)</h3>
+          <p>Cutting this category by 20% would save ~<strong>${fmt(top.total * 0.2)} ${curr}</strong> next cycle.</p>
+        `;
+      } else {
+        spot.style.display = "none";
+      }
+
+      const items = [];
+      if (chartMode === "all") {
+        (summary.fixed_expenses || []).forEach(f => {
+          if (!f.is_saving) {
+            items.push({ label: f.title, emoji: "🔒", color: "#9d7dff", total: Number(f.amount || 0) });
+          }
+        });
+        if ((summary.total_installments || 0) > 0) {
+          items.push({ label: "Installments", emoji: "📆", color: "#5ce1e6", total: Number(summary.total_installments) });
+        }
+        if ((summary.iou_outflow || 0) > 0) {
+          items.push({ label: "Lent / Repaid (IOUs)", emoji: "🤝", color: "#ffb86c", total: Number(summary.iou_outflow) });
+        }
+      }
+      (summary.category_breakdown || []).forEach(c => {
+        const meta = CAT_META[c.category] || CAT_META["Other"];
+        items.push({
+          label: c.category,
+          emoji: meta.emoji,
+          color: meta.color,
+          total: Number(c.total || 0),
+          budget_limit: c.budget_limit,
+          budget_pct: c.budget_pct,
+          budget_status: c.budget_status
+        });
+      });
+
+      const chartTotal = items.reduce((acc, it) => acc + it.total, 0);
+      items.sort((a, b) => b.total - a.total);
+      items.forEach(it => { it.percentage = chartTotal > 0 ? (it.total / chartTotal) * 100 : 0; });
+
+      const svg = document.getElementById("donutChart");
+      const r = 58, circ = 2 * Math.PI * r;
+      let offset = 0;
+      let circles = `<circle cx="80" cy="80" r="${r}" fill="none" stroke="#22263a" stroke-width="22"/>`;
+      items.forEach(item => {
+        const dash = (item.percentage / 100) * circ;
+        circles += `<circle cx="80" cy="80" r="${r}" fill="none" stroke="${item.color}" stroke-width="22" stroke-dasharray="${dash} ${circ}" stroke-dashoffset="${-offset}" transform="rotate(-90 80 80)"/>`;
+        offset += dash;
+      });
+      circles += `<text x="80" y="77" text-anchor="middle" fill="#9aa3be" font-size="10">${chartMode === "all" ? "Total Spent" : "Daily Spent"}</text>`;
+      circles += `<text x="80" y="95" text-anchor="middle" fill="#f4f6fb" font-size="14" font-weight="700">${fmt(chartTotal)}</text>`;
+      svg.innerHTML = circles;
+
+      document.getElementById("categoryBars").innerHTML = items.length
+        ? items.map(item => {
+            let capHtml = "";
+            if (item.budget_limit) {
+              const bColor = item.budget_status === "over" ? "var(--red)" : (item.budget_status === "warning" ? "var(--amber)" : "var(--green)");
+              const bIcon = item.budget_status === "over" ? "🚨" : (item.budget_status === "warning" ? "⚠️" : "✅");
+              capHtml = `<div style="font-size:10px; color:${bColor}; margin-top:2px;">${bIcon} Budget Cap: ${fmt(item.total)} / ${fmt(item.budget_limit)} ${curr} (${item.budget_pct}%)</div>`;
+            }
+            return `
+              <div>
+                <div class="bar-head">
+                  <span>${item.emoji} ${escapeHtml(item.label)}</span>
+                  <strong>${fmt(item.total)} ${curr} (${item.percentage.toFixed(1)}%)</strong>
+                </div>
+                <div class="bar-track"><div class="bar-fill" style="width:${item.percentage}%; background:${item.color}"></div></div>
+                ${capHtml}
+              </div>
+            `;
+          }).join("")
+        : `<div class="empty-msg">${chartMode === "all" ? "No expenses recorded yet." : "No variable expenses yet."}</div>`;
+
+      renderTrendChart(curr);
+      renderInstallments(curr);
+      renderIous(curr);
+
+      const fixedItemsHtml = [];
+      if (summary.fixed_saving > 0) {
+        fixedItemsHtml.push(`<div class="fixed-item" style="border:1px solid rgba(61,220,151,0.35)"><span>🏦 Fixed Monthly Saving</span><strong style="color:var(--green)">${fmt(summary.fixed_saving)} ${curr}</strong></div>`);
+      }
+      summary.fixed_expenses.forEach(f => {
+        if (f.is_saving) {
+          fixedItemsHtml.push(`<div class="fixed-item" style="border:1px solid rgba(61,220,151,0.35)"><span>🏦 ${escapeHtml(f.title)} (Counts as Saving)</span><strong style="color:var(--green)">${fmt(f.amount)} ${curr}</strong></div>`);
+        } else {
+          fixedItemsHtml.push(`<div class="fixed-item"><span>🔒 ${escapeHtml(f.title)}</span><strong>${fmt(f.amount)} ${curr}</strong></div>`);
+        }
+      });
+      document.getElementById("dashboardFixedList").innerHTML = fixedItemsHtml.length
+        ? fixedItemsHtml.join("")
+        : `<div class="empty-msg">No fixed expenses added yet. Tap 💵 above to set them up.</div>`;
+    }
+
+    function renderStatement() {
+      const txs = (appState.transactions || []).map(t => ({ ...t, is_transfer: false }));
+      const trs = (appState.transfers || []).map(t => ({ ...t, is_transfer: true }));
+      const combined = [...txs, ...trs].sort((a, b) => String(b.timestamp || "").localeCompare(String(a.timestamp || "")));
+
+      let filtered = combined;
+      if (stmtFilter === "expense" || stmtFilter === "credit") {
+        filtered = combined.filter(t => !t.is_transfer && t.type === stmtFilter);
+      } else if (stmtFilter === "card" || stmtFilter === "cash") {
+        filtered = combined.filter(t => !t.is_transfer && (t.payment_method || "card") === stmtFilter);
+      } else if (stmtFilter === "transfer") {
+        filtered = combined.filter(t => t.is_transfer);
+      }
+      document.getElementById("stmtCount").textContent = `${filtered.length} entries`;
+      document.getElementById("fullStatementList").innerHTML = filtered.length
+        ? filtered.map(renderTxItem).join("")
+        : `<div class="empty-msg">No matching transactions.</div>`;
+    }
+
+    function setSavingsType(type) {
+      savingsType = type;
+      document.getElementById("btnSavDeposit").className = "type-btn " + (type === "deposit" ? "active credit" : "");
+      document.getElementById("btnSavWithdraw").className = "type-btn " + (type === "withdraw" ? "active expense" : "");
+      document.getElementById("savDeductLabel").style.display = type === "deposit" ? "flex" : "none";
+      document.getElementById("btnSaveVault").textContent = type === "deposit" ? "Save to Cumulative Vault" : "Withdraw from Vault";
+    }
+
+    function renderSavings() {
+      const sav = appState.savings || {};
+      const curr = appState.settings.currency;
+      const cumBal = Number(sav.cumulative_balance || 0);
+
+      document.getElementById("cumulativeSavingsDisplay").textContent = `${fmt(cumBal)} ${curr}`;
+      document.getElementById("savingsMonthsPill").textContent = `${sav.contributing_months || 0} month(s)`;
+      document.getElementById("statFixedSaved").textContent = fmt(sav.total_fixed_savings || 0);
+      document.getElementById("statSavedIn").textContent = fmt(sav.manual_deposited || 0);
+      document.getElementById("statSavedOut").textContent = fmt(sav.total_withdrawn || 0);
+      document.getElementById("savCycleLabel").textContent = appState.selected_cycle.month_name;
+
+      const goal = Number(sav.savings_goal || 0);
+      const goalTrack = document.getElementById("savingsGoalTrack");
+      const goalText = document.getElementById("savingsGoalText");
+      if (goal > 0) {
+        goalTrack.style.display = "block";
+        document.getElementById("savingsGoalFill").style.width = `${sav.goal_progress_pct || 0}%`;
+        goalText.innerHTML = `Goal: <strong>${fmt(goal)} ${curr}</strong> (${sav.goal_progress_pct || 0}%)`;
+      } else {
+        goalTrack.style.display = "none";
+        goalText.textContent = "No savings goal set yet";
+      }
+
+      const collectible = sav.collectible_cycles || [];
+      document.getElementById("collectibleTotalBadge").textContent = sav.total_collectible_all > 0
+        ? `${fmt(sav.total_collectible_all)} ${curr} available`
+        : "All caught up ✅";
+      document.getElementById("btnCollectPast").disabled = !(sav.total_collectible_past > 0);
+      document.getElementById("btnCollectAll").disabled = !(sav.total_collectible_all > 0);
+
+      document.getElementById("collectibleList").innerHTML = collectible.length
+        ? collectible.map(c => `
+            <div class="collect-item">
+              <div>
+                <div style="font-size:13px; font-weight:600">${escapeHtml(c.month_name)} ${c.is_active ? '<span style="color:var(--cyan);font-size:10px">(Current)</span>' : ''}</div>
+                <div style="font-size:11px; color:var(--muted)">Remaining surplus: <strong style="color:var(--green)">+${fmt(c.remaining_balance)} ${curr}</strong></div>
+              </div>
+              <button class="collect-btn" onclick="collectCycleSavings(${c.cycle_id})">🏦 Save</button>
+            </div>
+          `).join("")
+        : `<div class="empty-msg">All positive monthly balances have been saved!</div>`;
+
+      const byMonth = (sav.monthly_breakdown || []).filter(m => m.saved_amount !== 0);
+      document.getElementById("savingsByMonthList").innerHTML = byMonth.length
+        ? byMonth.map(m => {
+            const parts = [];
+            if (m.fixed_saving > 0) parts.push(`Fixed: ${fmt(m.fixed_saving)}`);
+            if (m.extra_saved !== 0) parts.push(`Extra: ${m.extra_saved > 0 ? '+' : ''}${fmt(m.extra_saved)}`);
+            const sub = parts.length ? `<div style="font-size:11px; color:var(--muted)">${parts.join(' · ')}</div>` : '';
+            return `
+              <div class="fixed-item">
+                <div>
+                  <div>🗓️ ${escapeHtml(m.month_name)}</div>
+                  ${sub}
+                </div>
+                <strong style="color:var(--green)">${fmt(m.saved_amount)} ${curr}</strong>
+              </div>
+            `;
+          }).join("")
+        : `<div class="empty-msg">No monthly savings recorded yet. Add a Fixed Monthly Saving in Cycle Setup (💵) or deposit above!</div>`;
+
+      const entries = sav.entries || [];
+      document.getElementById("savingsHistoryList").innerHTML = entries.length
+        ? entries.map(e => {
+            const sign = e.type === "deposit" ? "+" : "-";
+            const cls = e.type === "deposit" ? "credit" : "expense";
+            const ts = String(e.timestamp || "").slice(0, 16);
+            return `
+              <div class="tx-item">
+                <div class="tx-left">
+                  <div class="tx-emoji">${e.type === "deposit" ? "🏦" : "💸"}</div>
+                  <div class="tx-info">
+                    <div class="tx-note">${escapeHtml(e.note)}</div>
+                    <div class="tx-meta">${escapeHtml(e.month_name || "Vault")} · ${escapeHtml(ts)}</div>
+                  </div>
+                </div>
+                <div class="tx-right">
+                  <span class="tx-amt ${cls}">${sign}${fmt(e.amount)} ${curr}</span>
+                  <button class="del-btn" onclick="deleteSavings(${e.id})" title="Delete">🗑️</button>
+                </div>
+              </div>
+            `;
+          }).join("")
+        : `<div class="empty-msg">Your savings vault is empty. Collect monthly surplus or make a deposit above!</div>`;
+    }
+
+    async function saveCurrentMonthToVault() {
+      const cid = appState.selected_cycle.id;
+      const avail = appState.summary.remaining_balance;
+      const curr = appState.settings.currency;
+      if (avail <= 0) return;
+      const raw = prompt(`How much of ${appState.selected_cycle.month_name}'s remaining ${fmt(avail)} ${curr} would you like to move to Cumulative Savings?`, String(avail));
+      if (raw === null) return;
+      const amt = parseFloat(raw);
+      if (!amt || amt <= 0) return;
+      try {
+        appState = await api("/api/savings", {
+          method: "POST",
+          body: JSON.stringify({
+            action: "collect_cycle",
+            cycle_id: cid,
+            selected_cycle_id: cid,
+            amount: amt
+          })
+        });
+        renderAll();
+        showToast(`Saved +${fmt(amt)} ${curr} to Vault 🏦`);
+      } catch (e) {
+        alert(e.message);
+      }
+    }
+
+    async function collectCycleSavings(cycleId) {
+      try {
+        appState = await api("/api/savings", {
+          method: "POST",
+          body: JSON.stringify({
+            action: "collect_cycle",
+            cycle_id: cycleId,
+            selected_cycle_id: appState.selected_cycle.id
+          })
+        });
+        const r = appState.savings_action_result || {};
+        renderAll();
+        showToast(`Saved +${fmt(r.amount || 0)} ${appState.settings.currency} to Vault 🏦`);
+      } catch (e) {
+        alert(e.message);
+      }
+    }
+
+    async function collectAllMonths(includeCurrent) {
+      try {
+        appState = await api("/api/savings", {
+          method: "POST",
+          body: JSON.stringify({
+            action: "collect_all",
+            include_current: includeCurrent,
+            selected_cycle_id: appState.selected_cycle.id
+          })
+        });
+        const r = appState.savings_action_result || {};
+        renderAll();
+        showToast(`Collected +${fmt(r.total_collected || 0)} ${appState.settings.currency} from ${r.collected_count || 0} month(s)! 🏦`);
+      } catch (e) {
+        alert(e.message);
+      }
+    }
+
+    async function submitSavingsEntry() {
+      const amtEl = document.getElementById("savAmount");
+      const noteEl = document.getElementById("savNote");
+      const amount = parseFloat(amtEl.value);
+      const note = noteEl.value.trim();
+      if (!amount || amount <= 0) { amtEl.focus(); return; }
+      const deduct = savingsType === "deposit" && document.getElementById("savDeductCheck").checked;
+      const btn = document.getElementById("btnSaveVault");
+      btn.disabled = true;
+      try {
+        appState = await api("/api/savings", {
+          method: "POST",
+          body: JSON.stringify({
+            action: "entry",
+            type: savingsType,
+            amount,
+            note,
+            cycle_id: appState.selected_cycle.id,
+            selected_cycle_id: appState.selected_cycle.id,
+            deduct_from_cycle: deduct
+          })
+        });
+        amtEl.value = "";
+        noteEl.value = "";
+        renderAll();
+        showToast(`${savingsType === "deposit" ? "+" : "-"}${fmt(amount)} ${appState.settings.currency} in Vault`);
+      } catch (e) {
+        alert(e.message);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function promptSavingsGoal() {
+      const curr = appState.settings.currency;
+      const curGoal = appState.savings?.savings_goal || 0;
+      const raw = prompt(`Enter your Cumulative Savings Goal (${curr}, 0 to clear):`, curGoal ? String(curGoal) : "");
+      if (raw === null) return;
+      const goal = parseFloat(raw);
+      if (isNaN(goal) || goal < 0) return;
+      try {
+        appState = await api("/api/savings", {
+          method: "POST",
+          body: JSON.stringify({
+            action: "goal",
+            goal,
+            selected_cycle_id: appState.selected_cycle.id
+          })
+        });
+        renderAll();
+        showToast(goal > 0 ? `Goal set: ${fmt(goal)} ${curr} 🎯` : "Goal cleared");
+      } catch (e) {
+        alert(e.message);
+      }
+    }
+
+    async function deleteSavings(savingsId) {
+      try {
+        appState = await api(`/api/savings/${savingsId}?cycle_id=${appState.selected_cycle.id}`, { method: "DELETE" });
+        renderAll();
+      } catch (e) {
+        alert(e.message);
+      }
+    }
+
+    function downloadCSV() {
+      const cid = appState.selected_cycle.id;
+      window.open(`/api/export?cycle_id=${cid}&token=${encodeURIComponent(getToken())}`, "_blank");
+    }
+
+    function closeModal(id) { document.getElementById(id).classList.remove("open"); }
+
+    function openSetupModal() {
+      document.getElementById("setupModalTitle").textContent = `💵 Setup — ${appState.selected_cycle.month_name}`;
+      document.getElementById("setupSalaryInput").value = appState.summary.salary;
+      document.getElementById("setupFixedSavingInput").value = appState.summary.fixed_saving || 0;
+      draftFixed = appState.summary.fixed_expenses
+        .filter(f => !(appState.summary.fixed_saving > 0 && f.is_saving))
+        .map(f => ({ title: f.title, amount: f.amount }));
+      renderModalFixed();
+      document.getElementById("setupModal").classList.add("open");
+    }
+
+    function renderModalFixed() {
+      const curr = appState.settings.currency;
+      document.getElementById("modalFixedList").innerHTML = draftFixed.length
+        ? draftFixed.map((f, i) => {
+            const isSav = /\b(savings?|vault)\b|ادخار|توفير|تحويش/i.test(f.title);
+            const tag = isSav ? ' <span style="color:var(--green);font-size:10px">(🏦 Counts in Savings)</span>' : '';
+            return `
+              <div class="fixed-item">
+                <span>${escapeHtml(f.title)}${tag} — <strong>${fmt(f.amount)} ${curr}</strong></span>
+                <button class="del-btn" onclick="draftFixed.splice(${i},1); renderModalFixed();">🗑️</button>
+              </div>
+            `;
+          }).join("")
+        : `<div class="empty-msg">No fixed expenses added.</div>`;
+    }
+
+    function addFixedDraft() {
+      const tEl = document.getElementById("newFixedTitle");
+      const aEl = document.getElementById("newFixedAmt");
+      const title = tEl.value.trim();
+      const amount = parseFloat(aEl.value);
+      if (!title || !amount || amount <= 0) return;
+      draftFixed.push({ title, amount });
+      tEl.value = "";
+      aEl.value = "";
+      renderModalFixed();
+    }
+
+    async function copyPrevFixed() {
+      try {
+        appState = await api("/api/cycle/setup", {
+          method: "POST",
+          body: JSON.stringify({ cycle_id: appState.selected_cycle.id, copy_previous: true })
+        });
+        draftFixed = appState.summary.fixed_expenses.map(f => ({ title: f.title, amount: f.amount }));
+        document.getElementById("setupFixedSavingInput").value = appState.summary.fixed_saving || 0;
+        renderModalFixed();
+        renderAll();
+      } catch (e) {
+        alert(e.message);
+      }
+    }
+
+    async function saveCycleSetup() {
+      const salary = parseFloat(document.getElementById("setupSalaryInput").value);
+      if (isNaN(salary) || salary < 0) return;
+      const fixed_saving = parseFloat(document.getElementById("setupFixedSavingInput").value || "0");
+      if (isNaN(fixed_saving) || fixed_saving < 0) return;
+      try {
+        appState = await api("/api/cycle/setup", {
+          method: "POST",
+          body: JSON.stringify({
+            cycle_id: appState.selected_cycle.id,
+            salary,
+            fixed_saving,
+            fixed_expenses: draftFixed
+          })
+        });
+        closeModal("setupModal");
+        renderAll();
+      } catch (e) {
+        alert(e.message);
+      }
+    }
+
+    function openSettingsModal() {
+      const s = appState.settings;
+      document.getElementById("setCurrency").value = s.currency;
+      document.getElementById("setCycleDay").value = s.cycle_day;
+      document.getElementById("setWeekendShift").value = s.weekend_shift;
+      document.getElementById("passwordSection").style.display = appState.is_standalone ? "flex" : "none";
+      document.getElementById("settingsModal").classList.add("open");
+    }
+
+    async function saveSettings() {
+      try {
+        appState = await api("/api/settings", {
+          method: "POST",
+          body: JSON.stringify({
+            currency: document.getElementById("setCurrency").value.trim(),
+            cycle_day: parseInt(document.getElementById("setCycleDay").value, 10),
+            weekend_shift: document.getElementById("setWeekendShift").value
+          })
+        });
+        closeModal("settingsModal");
+        renderAll();
+      } catch (e) {
+        alert(e.message);
+      }
+    }
+
+    async function updatePassword() {
+      const current_password = document.getElementById("curPw").value;
+      const new_password = document.getElementById("newPw").value;
+      try {
+        await api("/api/auth/password", {
+          method: "POST",
+          body: JSON.stringify({ current_password, new_password })
+        });
+        document.getElementById("curPw").value = "";
+        document.getElementById("newPw").value = "";
+        showToast("Password updated!");
+      } catch (e) {
+        alert(e.message);
+      }
+    }
+
+    function renderTrendChart(curr) {
+      const container = document.getElementById("trendChartContainer");
+      const trends = appState.trends || [];
+      if (!trends.length) {
+        container.innerHTML = `<div class="empty-msg">Add cycles to see your multi-month trend.</div>`;
+        return;
+      }
+      const maxVal = Math.max(1, ...trends.flatMap(t => [t.salary, t.total_spent, t.total_saved]));
+      const colW = 68, h = 110, padL = 10, svgW = Math.max(300, trends.length * colW + 20);
+      let bars = "";
+      trends.forEach((t, idx) => {
+        const x0 = padL + idx * colW;
+        const hSal = (t.salary / maxVal) * h;
+        const hSpt = (t.total_spent / maxVal) * h;
+        const hSav = (Math.max(0, t.total_saved) / maxVal) * h;
+        bars += `<rect x="${x0}" y="${h - hSal + 10}" width="14" height="${hSal}" rx="3" fill="#5ce1e6" />`;
+        bars += `<rect x="${x0 + 17}" y="${h - hSpt + 10}" width="14" height="${hSpt}" rx="3" fill="#ff5c6c" />`;
+        bars += `<rect x="${x0 + 34}" y="${h - hSav + 10}" width="14" height="${hSav}" rx="3" fill="#3ddc97" />`;
+        bars += `<text x="${x0 + 24}" y="${h + 26}" text-anchor="middle" fill="#9aa3be" font-size="10">${escapeHtml(t.month_key.slice(2))}</text>`;
+      });
+      container.innerHTML = `
+        <div style="display:flex; gap:12px; font-size:10px; color:var(--muted); margin-bottom:6px;">
+          <span><b style="color:var(--cyan)">■</b> Salary</span>
+          <span><b style="color:var(--red)">■</b> Spent</span>
+          <span><b style="color:var(--green)">■</b> Saved</span>
+        </div>
+        <svg width="${svgW}" height="${h + 34}" viewBox="0 0 ${svgW} ${h + 34}">${bars}</svg>
+      `;
+    }
+
+    function renderInstallments(curr) {
+      const list = appState.installments || [];
+      const el = document.getElementById("installmentsList");
+      if (!list.length) {
+        el.innerHTML = `<div class="empty-msg">No installments tracked yet. Tap ➕ Add above.</div>`;
+        return;
+      }
+      el.innerHTML = list.map(i => {
+        const badge = i.is_completed
+          ? `<span style="color:var(--green); font-size:10px">✅ Paid Off</span>`
+          : (i.is_active_in_cycle
+              ? `<span style="color:var(--cyan); font-size:10px">${i.current_month_num}/${i.total_months} mo · ${i.remaining_months} left</span>`
+              : `<span style="color:var(--muted); font-size:10px">Starts later</span>`);
+        const mIcon = i.payment_method === "cash" ? "💵" : "💳";
+        return `
+          <div class="fixed-item">
+            <div>
+              <div>${mIcon} <strong>${escapeHtml(i.title)}</strong> ${badge}</div>
+              <div style="font-size:10px; color:var(--muted)">Ends: ${escapeHtml(i.end_month_name || i.end_month_key)}</div>
+            </div>
+            <div style="display:flex; align-items:center; gap:6px;">
+              <strong>${fmt(i.monthly_amount)} ${curr}/mo</strong>
+              <button class="del-btn" onclick="removeInstallment(${i.id})">🗑️</button>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function openInstallmentModal() {
+      document.getElementById("instTitle").value = "";
+      document.getElementById("instAmount").value = "";
+      document.getElementById("instMonths").value = "12";
+      document.getElementById("instCurrent").value = "1";
+      document.getElementById("installmentModal").classList.add("open");
+    }
+
+    async function saveInstallment() {
+      const title = document.getElementById("instTitle").value.trim();
+      const monthly_amount = parseFloat(document.getElementById("instAmount").value);
+      const total_months = parseInt(document.getElementById("instMonths").value, 10);
+      const current_installment = parseInt(document.getElementById("instCurrent").value || "1", 10);
+      const payment_method = document.getElementById("instMethod").value;
+      if (!title || !monthly_amount || monthly_amount <= 0 || !total_months) return;
+      try {
+        appState = await api("/api/installments", {
+          method: "POST",
+          body: JSON.stringify({
+            cycle_id: appState.selected_cycle.id,
+            title, monthly_amount, total_months, current_installment, payment_method
+          })
+        });
+        closeModal("installmentModal");
+        renderAll();
+        showToast(`Installment "${title}" added 📆`);
+      } catch (e) { alert(e.message); }
+    }
+
+    async function removeInstallment(id) {
+      try {
+        appState = await api(`/api/installments/${id}?cycle_id=${appState.selected_cycle.id}`, { method: "DELETE" });
+        renderAll();
+      } catch (e) { alert(e.message); }
+    }
+
+    function renderIous(curr) {
+      const data = appState.ious || { entries: [], total_lent_open: 0, total_borrowed_open: 0 };
+      document.getElementById("iouSummaryLine").innerHTML =
+        `📤 Owed to you: <strong style="color:var(--green)">${fmt(data.total_lent_open)} ${curr}</strong> · 📥 You owe: <strong style="color:var(--amber)">${fmt(data.total_borrowed_open)} ${curr}</strong>`;
+      const el = document.getElementById("iousList");
+      if (!data.entries.length) {
+        el.innerHTML = `<div class="empty-msg">No lent or borrowed records yet.</div>`;
+        return;
+      }
+      el.innerHTML = data.entries.map(e => {
+        const icon = e.direction === "lent" ? "📤" : "📥";
+        const verb = e.direction === "lent" ? "Lent to" : "Borrowed from";
+        const mTag = e.payment_method === "cash" ? "💵" : "💳";
+        const settleBtn = e.settled
+          ? `<span style="color:var(--green); font-size:10px">✅ Settled</span>`
+          : `<button class="collect-btn" style="padding:4px 8px; font-size:10px" onclick="markIouSettled(${e.id})">✅ Settled</button>`;
+        return `
+          <div class="fixed-item">
+            <div>
+              <div>${icon} ${verb} <strong>${escapeHtml(e.person)}</strong> ${mTag}</div>
+              ${e.note ? `<div style="font-size:10px; color:var(--muted)">${escapeHtml(e.note)}</div>` : ""}
+            </div>
+            <div style="display:flex; align-items:center; gap:6px;">
+              <strong>${fmt(e.amount)} ${curr}</strong>
+              ${settleBtn}
+              <button class="del-btn" onclick="removeIou(${e.id})">🗑️</button>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function openIouModal() {
+      document.getElementById("iouPerson").value = "";
+      document.getElementById("iouAmount").value = "";
+      document.getElementById("iouNote").value = "";
+      document.getElementById("iouModal").classList.add("open");
+    }
+
+    async function saveIou() {
+      const direction = document.getElementById("iouDir").value;
+      const person = document.getElementById("iouPerson").value.trim();
+      const amount = parseFloat(document.getElementById("iouAmount").value);
+      const payment_method = document.getElementById("iouMethod").value;
+      const note = document.getElementById("iouNote").value.trim();
+      if (!person || !amount || amount <= 0) return;
+      try {
+        appState = await api("/api/ious", {
+          method: "POST",
+          body: JSON.stringify({
+            action: "create",
+            cycle_id: appState.selected_cycle.id,
+            direction, person, amount, payment_method, note
+          })
+        });
+        closeModal("iouModal");
+        renderAll();
+        showToast(`${direction === "lent" ? "Lent" : "Borrowed"} ${fmt(amount)} ${appState.settings.currency}`);
+      } catch (e) { alert(e.message); }
+    }
+
+    async function markIouSettled(iouId) {
+      try {
+        appState = await api("/api/ious", {
+          method: "POST",
+          body: JSON.stringify({
+            action: "settle",
+            iou_id: iouId,
+            cycle_id: appState.selected_cycle.id
+          })
+        });
+        renderAll();
+        showToast("IOU marked settled ✅");
+      } catch (e) { alert(e.message); }
+    }
+
+    async function removeIou(id) {
+      try {
+        appState = await api(`/api/ious/${id}?cycle_id=${appState.selected_cycle.id}`, { method: "DELETE" });
+        renderAll();
+      } catch (e) { alert(e.message); }
+    }
+
+    function openBudgetModal() {
+      const budgets = appState.summary.budgets || {};
+      const cats = ["Food & Groceries", "Transportation", "Shopping", "Utilities & Bills", "Health & Medical", "Entertainment", "Other"];
+      document.getElementById("budgetModalInputs").innerHTML = cats.map(c => {
+        const meta = CAT_META[c] || CAT_META["Other"];
+        const curVal = budgets[c] || "";
+        return `
+          <div class="fixed-item" style="gap:8px;">
+            <span style="flex:1">${meta.emoji} ${escapeHtml(c)}</span>
+            <input type="number" min="0" step="any" data-budget-cat="${escapeHtml(c)}" value="${curVal}" placeholder="No cap" style="width:110px; padding:6px 8px;" />
+          </div>
+        `;
+      }).join("");
+      document.getElementById("budgetModal").classList.add("open");
+    }
+
+    async function saveAllBudgets() {
+      const inputs = document.querySelectorAll("[data-budget-cat]");
+      try {
+        for (const inp of inputs) {
+          const cat = inp.dataset.budgetCat;
+          const val = parseFloat(inp.value || "0");
+          const prev = Number((appState.summary.budgets || {})[cat] || 0);
+          if (!isNaN(val) && val >= 0 && val !== prev) {
+            appState = await api("/api/budgets", {
+              method: "POST",
+              body: JSON.stringify({ category: cat, limit: val, cycle_id: appState.selected_cycle.id })
+            });
+          }
+        }
+        closeModal("budgetModal");
+        renderAll();
+        showToast("Budget caps updated 🎯");
+      } catch (e) { alert(e.message); }
+    }
+
+    async function handleReceiptUpload(input) {
+      const file = input.files && input.files[0];
+      input.value = "";
+      if (!file) return;
+      showToast("📷 Scanning receipt...");
+      try {
+        const dataUrl = await new Promise((resolve, reject) => {
+          const img = new Image();
+          img.onload = () => {
+            const maxDim = 1024;
+            const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+            const canvas = document.createElement("canvas");
+            canvas.width = Math.round(img.width * scale);
+            canvas.height = Math.round(img.height * scale);
+            canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+            resolve(canvas.toDataURL("image/jpeg", 0.8));
+          };
+          img.onerror = reject;
+          img.src = URL.createObjectURL(file);
+        });
+        const res = await api("/api/ai-parse-media", {
+          method: "POST",
+          body: JSON.stringify({
+            data_base64: dataUrl,
+            mime_type: "image/jpeg",
+            cycle_id: appState.selected_cycle.id,
+            auto_save: true
+          })
+        });
+        const parsed = res.parsed || {};
+        delete res.parsed;
+        appState = res;
+        lastCreatedTxId = appState.created_transaction_id;
+        renderAll();
+        showToast(`📷 Logged: -${fmt(parsed.amount)} ${appState.settings.currency} (${parsed.note})`);
+      } catch (e) {
+        alert(e.message);
+      }
+    }
+
+    initApp();
+  </script>
+</body>
+</html>

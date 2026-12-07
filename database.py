@@ -1,59 +1,149 @@
-import sqlite3
+import os
+import re
 import csv
 import io
+import hmac
+import hashlib
+import sqlite3
 import contextlib
-from datetime import datetime, date
-from typing import Optional, List, Dict, Any, Tuple
-from config import DB_PATH, DEFAULT_CURRENCY, CYCLE_DAY, WEEKEND_SHIFT, NOTIFICATION_HOUR, NOTIFICATION_MINUTE
+from datetime import datetime
+from typing import Optional, List, Dict, Any
+from config import (
+    DB_PATH,
+    DATABASE_URL,
+    DEFAULT_CURRENCY,
+    CYCLE_DAY,
+    WEEKEND_SHIFT,
+    NOTIFICATION_HOUR,
+    NOTIFICATION_MINUTE,
+)
+
+def is_postgres() -> bool:
+    """Return True if DATABASE_URL is configured for PostgreSQL."""
+    import config
+    url = getattr(config, "DATABASE_URL", "") or os.getenv("DATABASE_URL", "")
+    return url.startswith("postgres://") or url.startswith("postgresql://")
+
+def _get_db_url() -> str:
+    import config
+    return getattr(config, "DATABASE_URL", "") or os.getenv("DATABASE_URL", "")
+
+def _get_sqlite_path():
+    import config
+    return config.DB_PATH
+
+def _adapt_sql(sql: str, pg: bool) -> str:
+    """Convert '?' placeholders to '%s' when running on PostgreSQL."""
+    return sql.replace("?", "%s") if pg else sql
+
+def _row_to_dict(row: Any) -> Optional[Dict[str, Any]]:
+    if row is None:
+        return None
+    d = dict(row)
+    for k, v in d.items():
+        if isinstance(v, datetime):
+            d[k] = v.strftime("%Y-%m-%d %H:%M:%S")
+    return d
 
 @contextlib.contextmanager
 def get_connection():
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON;")
-    try:
-        yield conn
-        conn.commit()
-    finally:
-        conn.close()
+    """Context manager yielding a DB connection (PostgreSQL if DATABASE_URL set, else SQLite)."""
+    if is_postgres():
+        import psycopg
+        from psycopg.rows import dict_row
+        conn = psycopg.connect(_get_db_url(), row_factory=dict_row)
+        try:
+            yield conn
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+    else:
+        db_path = _get_sqlite_path()
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(db_path, check_same_thread=False, timeout=15.0)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys = ON;")
+        conn.execute("PRAGMA journal_mode = WAL;")
+        try:
+            yield conn
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+def _execute(cursor, sql: str, params: tuple = ()):
+    pg = is_postgres()
+    cursor.execute(_adapt_sql(sql, pg), params)
+
+def _insert_returning_id(cursor, sql: str, params: tuple = ()) -> int:
+    pg = is_postgres()
+    if pg:
+        cursor.execute(_adapt_sql(sql, True) + " RETURNING id", params)
+        row = cursor.fetchone()
+        return int(row["id"])
+    else:
+        cursor.execute(sql, params)
+        return int(cursor.lastrowid)
 
 def init_db():
-    """Create database tables if they do not exist."""
+    """Create database tables if they do not exist and run safe column migrations."""
+    pg = is_postgres()
+    pk = "SERIAL PRIMARY KEY" if pg else "INTEGER PRIMARY KEY AUTOINCREMENT"
+
     with get_connection() as conn:
         cursor = conn.cursor()
-        
+
         # User Settings Table
-        cursor.execute("""
+        cursor.execute(f"""
             CREATE TABLE IF NOT EXISTS user_settings (
-                user_id INTEGER PRIMARY KEY,
+                user_id BIGINT PRIMARY KEY,
                 currency TEXT NOT NULL DEFAULT 'EGP',
                 cycle_day INTEGER NOT NULL DEFAULT 5,
                 weekend_shift TEXT NOT NULL DEFAULT 'previous',
                 notification_hour INTEGER NOT NULL DEFAULT 9,
                 notification_minute INTEGER NOT NULL DEFAULT 0,
+                web_pin_hash TEXT DEFAULT NULL,
+                last_prompted_cycle TEXT DEFAULT NULL,
+                last_wrapup_cycle TEXT DEFAULT NULL,
+                savings_goal REAL NOT NULL DEFAULT 0.0,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
         """)
 
+        # Standalone Web Accounts (optional username + PIN login outside Telegram)
+        cursor.execute(f"""
+            CREATE TABLE IF NOT EXISTS web_users (
+                id {pk},
+                username TEXT NOT NULL UNIQUE,
+                pin_hash TEXT NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+        """)
+
         # Cycles Table
-        cursor.execute("""
+        cursor.execute(f"""
             CREATE TABLE IF NOT EXISTS cycles (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id INTEGER NOT NULL,
+                id {pk},
+                user_id BIGINT NOT NULL,
                 month_key TEXT NOT NULL,
                 cycle_start TEXT NOT NULL,
                 cycle_end TEXT NOT NULL,
                 salary REAL NOT NULL DEFAULT 0.0,
+                fixed_saving REAL NOT NULL DEFAULT 0.0,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 UNIQUE(user_id, month_key)
             );
         """)
 
         # Fixed Expenses Table
-        cursor.execute("""
+        cursor.execute(f"""
             CREATE TABLE IF NOT EXISTS fixed_expenses (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                id {pk},
                 cycle_id INTEGER NOT NULL,
                 title TEXT NOT NULL,
                 amount REAL NOT NULL,
@@ -64,132 +154,375 @@ def init_db():
         """)
 
         # Transactions Table
-        cursor.execute("""
+        cursor.execute(f"""
             CREATE TABLE IF NOT EXISTS transactions (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                id {pk},
                 cycle_id INTEGER NOT NULL,
-                user_id INTEGER NOT NULL,
+                user_id BIGINT NOT NULL,
                 type TEXT NOT NULL CHECK(type IN ('expense', 'credit')),
                 amount REAL NOT NULL,
                 category TEXT NOT NULL,
                 note TEXT NOT NULL,
+                payment_method TEXT NOT NULL DEFAULT 'card',
                 timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 FOREIGN KEY (cycle_id) REFERENCES cycles(id) ON DELETE CASCADE
             );
         """)
+
+        # Wallet Transfers Table (ATM Withdrawals / Card <-> Cash)
+        cursor.execute(f"""
+            CREATE TABLE IF NOT EXISTS wallet_transfers (
+                id {pk},
+                cycle_id INTEGER NOT NULL,
+                user_id BIGINT NOT NULL,
+                from_method TEXT NOT NULL CHECK(from_method IN ('card', 'cash')),
+                to_method TEXT NOT NULL CHECK(to_method IN ('card', 'cash')),
+                amount REAL NOT NULL,
+                note TEXT NOT NULL DEFAULT '',
+                timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (cycle_id) REFERENCES cycles(id) ON DELETE CASCADE
+            );
+        """)
+
+        # Cumulative Savings Vault Table
+        cursor.execute(f"""
+            CREATE TABLE IF NOT EXISTS savings (
+                id {pk},
+                user_id BIGINT NOT NULL,
+                cycle_id INTEGER DEFAULT NULL,
+                type TEXT NOT NULL CHECK(type IN ('deposit', 'withdraw')),
+                amount REAL NOT NULL,
+                note TEXT NOT NULL DEFAULT '',
+                deduct_from_cycle INTEGER NOT NULL DEFAULT 1,
+                timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (cycle_id) REFERENCES cycles(id) ON DELETE SET NULL
+            );
+        """)
+
+        # Category Monthly Budget Caps
+        cursor.execute(f"""
+            CREATE TABLE IF NOT EXISTS category_budgets (
+                id {pk},
+                user_id BIGINT NOT NULL,
+                category TEXT NOT NULL,
+                monthly_limit REAL NOT NULL,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(user_id, category)
+            );
+        """)
+
+        # Installments & Countdown Tracker
+        cursor.execute(f"""
+            CREATE TABLE IF NOT EXISTS installments (
+                id {pk},
+                user_id BIGINT NOT NULL,
+                title TEXT NOT NULL,
+                monthly_amount REAL NOT NULL,
+                total_months INTEGER NOT NULL,
+                start_month_key TEXT NOT NULL,
+                payment_method TEXT NOT NULL DEFAULT 'card',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+        """)
+
+        # Money Lent / Borrowed (IOUs)
+        cursor.execute(f"""
+            CREATE TABLE IF NOT EXISTS ious (
+                id {pk},
+                user_id BIGINT NOT NULL,
+                cycle_id INTEGER NOT NULL,
+                direction TEXT NOT NULL CHECK(direction IN ('lent', 'borrowed')),
+                person TEXT NOT NULL,
+                amount REAL NOT NULL,
+                payment_method TEXT NOT NULL DEFAULT 'cash',
+                note TEXT NOT NULL DEFAULT '',
+                affect_balance INTEGER NOT NULL DEFAULT 1,
+                settled INTEGER NOT NULL DEFAULT 0,
+                settled_cycle_id INTEGER DEFAULT NULL,
+                settled_method TEXT DEFAULT NULL,
+                timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                settled_at TIMESTAMP DEFAULT NULL,
+                FOREIGN KEY (cycle_id) REFERENCES cycles(id) ON DELETE CASCADE
+            );
+        """)
+
+        # Safe migrations for existing databases created before upgrades
+        if pg:
+            cursor.execute("ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS savings_goal REAL NOT NULL DEFAULT 0.0;")
+            cursor.execute("ALTER TABLE cycles ADD COLUMN IF NOT EXISTS fixed_saving REAL NOT NULL DEFAULT 0.0;")
+            cursor.execute("ALTER TABLE transactions ADD COLUMN IF NOT EXISTS payment_method TEXT NOT NULL DEFAULT 'card';")
+        else:
+            cursor.execute("PRAGMA table_info(user_settings)")
+            existing_cols = {row["name"] for row in cursor.fetchall()}
+            migrations = {
+                "web_pin_hash": "TEXT DEFAULT NULL",
+                "last_prompted_cycle": "TEXT DEFAULT NULL",
+                "last_wrapup_cycle": "TEXT DEFAULT NULL",
+                "savings_goal": "REAL NOT NULL DEFAULT 0.0",
+            }
+            for col, col_def in migrations.items():
+                if col not in existing_cols:
+                    cursor.execute(f"ALTER TABLE user_settings ADD COLUMN {col} {col_def};")
+
+            cursor.execute("PRAGMA table_info(cycles)")
+            cycle_cols = {row["name"] for row in cursor.fetchall()}
+            if "fixed_saving" not in cycle_cols:
+                cursor.execute("ALTER TABLE cycles ADD COLUMN fixed_saving REAL NOT NULL DEFAULT 0.0;")
+
+            cursor.execute("PRAGMA table_info(transactions)")
+            tx_cols = {row["name"] for row in cursor.fetchall()}
+            if "payment_method" not in tx_cols:
+                cursor.execute("ALTER TABLE transactions ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'card';")
+
         conn.commit()
+
+# --- PASSWORD / PIN HASHING & AUTH HELPERS ---
+
+def hash_pin(pin: str) -> str:
+    """Hash a password or PIN with a random 16-byte salt using PBKDF2-HMAC-SHA256."""
+    salt = os.urandom(16).hex()
+    dk = hashlib.pbkdf2_hmac("sha256", pin.strip().encode("utf-8"), salt.encode("ascii"), 100_000).hex()
+    return f"pbkdf2${salt}${dk}"
+
+def verify_hashed_secret(pin: str, stored: str) -> bool:
+    """Verify password/PIN against stored PBKDF2 hash (with legacy SHA-256 fallback)."""
+    if not stored:
+        return False
+    if stored.startswith("pbkdf2$"):
+        parts = stored.split("$", 2)
+        if len(parts) != 3:
+            return False
+        _, salt, expected_dk = parts
+        dk = hashlib.pbkdf2_hmac("sha256", pin.strip().encode("utf-8"), salt.encode("ascii"), 100_000).hex()
+        return hmac.compare_digest(dk, expected_dk)
+    legacy = hashlib.sha256(f"salary_tracker_pin_v1:{pin.strip()}".encode("utf-8")).hexdigest()
+    return hmac.compare_digest(stored, legacy)
+
+def set_user_web_pin(user_id: int, pin: str):
+    get_or_create_user_settings(user_id)
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        _execute(cursor, "UPDATE user_settings SET web_pin_hash = ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?", (hash_pin(pin), user_id))
+
+def verify_user_web_pin(user_id: int, pin: str) -> bool:
+    settings = get_or_create_user_settings(user_id)
+    return verify_hashed_secret(pin, settings.get("web_pin_hash") or "")
+
+def register_web_user(username: str, password: str):
+    """Register a standalone app user. Returns (user_id, None) or (None, error_message)."""
+    clean_name = username.strip().lower()
+    if len(clean_name) < 3:
+        return None, "Username must be at least 3 characters."
+    if len(password.strip()) < 4:
+        return None, "Password must be at least 4 characters."
+
+    pw_hash = hash_pin(password)
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        _execute(cursor, "SELECT id FROM web_users WHERE username = ?", (clean_name,))
+        if cursor.fetchone():
+            return None, "Username is already taken."
+        new_id = _insert_returning_id(
+            cursor,
+            "INSERT INTO web_users (username, pin_hash) VALUES (?, ?)",
+            (clean_name, pw_hash)
+        )
+        uid = -new_id
+    get_or_create_user_settings(uid)
+    return uid, None
+
+def authenticate_web_user(username: str, password: str):
+    """Authenticate a standalone app user. Returns (user_id, None) or (None, error_message)."""
+    clean_name = username.strip().lower()
+    if not clean_name or not password.strip():
+        return None, "Please enter both username and password."
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        _execute(cursor, "SELECT id, pin_hash FROM web_users WHERE username = ?", (clean_name,))
+        row = cursor.fetchone()
+        if not row or not verify_hashed_secret(password, row["pin_hash"]):
+            return None, "Invalid username or password."
+        return -int(row["id"]), None
+
+def get_web_username(user_id: int) -> Optional[str]:
+    """Return the standalone username for negative web user IDs, else None."""
+    if user_id >= 0:
+        return None
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        _execute(cursor, "SELECT username FROM web_users WHERE id = ?", (-int(user_id),))
+        row = cursor.fetchone()
+        return row["username"] if row else None
+
+def change_web_password(user_id: int, current_password: str, new_password: str):
+    """Update password for a standalone web user. Returns (True, None) or (False, error_message)."""
+    if user_id >= 0:
+        return False, "Password change is only for standalone app accounts."
+    if len(new_password.strip()) < 4:
+        return False, "New password must be at least 4 characters."
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        _execute(cursor, "SELECT id, pin_hash FROM web_users WHERE id = ?", (-int(user_id),))
+        row = cursor.fetchone()
+        if not row or not verify_hashed_secret(current_password, row["pin_hash"]):
+            return False, "Current password is incorrect."
+        _execute(cursor, "UPDATE web_users SET pin_hash = ? WHERE id = ?", (hash_pin(new_password), -int(user_id)))
+        return True, None
+
+def register_or_login_web_user(username: str, pin: str, allow_register: bool = True) -> Optional[int]:
+    """Backward-compatible helper to sign in or register a standalone web user."""
+    uid, _ = authenticate_web_user(username, pin)
+    if uid is not None:
+        return uid
+    if not allow_register:
+        return None
+    # Only register if username does not already exist
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        _execute(cursor, "SELECT id FROM web_users WHERE username = ?", (username.strip().lower(),))
+        if cursor.fetchone():
+            return None
+    new_uid, _ = register_web_user(username, pin)
+    return new_uid
 
 # --- USER SETTINGS ---
 
 def get_or_create_user_settings(user_id: int) -> Dict[str, Any]:
     with get_connection() as conn:
         cursor = conn.cursor()
-        cursor.execute("SELECT * FROM user_settings WHERE user_id = ?", (user_id,))
+        _execute(cursor, "SELECT * FROM user_settings WHERE user_id = ?", (user_id,))
         row = cursor.fetchone()
         if not row:
-            cursor.execute("""
+            _execute(
+                cursor,
+                """
                 INSERT INTO user_settings (user_id, currency, cycle_day, weekend_shift, notification_hour, notification_minute)
                 VALUES (?, ?, ?, ?, ?, ?)
-            """, (user_id, DEFAULT_CURRENCY, CYCLE_DAY, WEEKEND_SHIFT, NOTIFICATION_HOUR, NOTIFICATION_MINUTE))
+                """,
+                (user_id, DEFAULT_CURRENCY, CYCLE_DAY, WEEKEND_SHIFT, NOTIFICATION_HOUR, NOTIFICATION_MINUTE)
+            )
             conn.commit()
-            cursor.execute("SELECT * FROM user_settings WHERE user_id = ?", (user_id,))
+            _execute(cursor, "SELECT * FROM user_settings WHERE user_id = ?", (user_id,))
             row = cursor.fetchone()
-        return dict(row)
+        return _row_to_dict(row)
 
-def update_user_setting(user_id: int, key: str, value: Any):
-    allowed_keys = ['currency', 'cycle_day', 'weekend_shift', 'notification_hour', 'notification_minute']
-    if key not in allowed_keys:
-        raise ValueError(f"Invalid setting key: {key}")
+def get_all_users() -> List[Dict[str, Any]]:
+    """Return all registered users (positive Telegram IDs for notifications)."""
     with get_connection() as conn:
         cursor = conn.cursor()
-        get_or_create_user_settings(user_id)  # Ensure row exists
-        cursor.execute(f"UPDATE user_settings SET {key} = ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?", (value, user_id))
-        conn.commit()
+        _execute(cursor, "SELECT * FROM user_settings WHERE user_id > 0")
+        return [_row_to_dict(r) for r in cursor.fetchall()]
+
+def update_user_setting(user_id: int, key: str, value: Any):
+    allowed_keys = [
+        'currency',
+        'cycle_day',
+        'weekend_shift',
+        'notification_hour',
+        'notification_minute',
+        'last_prompted_cycle',
+        'last_wrapup_cycle',
+        'savings_goal',
+    ]
+    if key not in allowed_keys:
+        raise ValueError(f"Invalid setting key: {key}")
+    get_or_create_user_settings(user_id)
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        _execute(cursor, f"UPDATE user_settings SET {key} = ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?", (value, user_id))
 
 # --- CYCLES ---
 
 def get_or_create_cycle(user_id: int, month_key: str, cycle_start: str, cycle_end: str, salary: float = 0.0) -> Dict[str, Any]:
     with get_connection() as conn:
         cursor = conn.cursor()
-        cursor.execute("SELECT * FROM cycles WHERE user_id = ? AND month_key = ?", (user_id, month_key))
+        _execute(cursor, "SELECT * FROM cycles WHERE user_id = ? AND month_key = ?", (user_id, month_key))
         row = cursor.fetchone()
         if not row:
-            cursor.execute("""
+            cycle_id = _insert_returning_id(
+                cursor,
+                """
                 INSERT INTO cycles (user_id, month_key, cycle_start, cycle_end, salary)
                 VALUES (?, ?, ?, ?, ?)
-            """, (user_id, month_key, cycle_start, cycle_end, salary))
+                """,
+                (user_id, month_key, cycle_start, cycle_end, salary)
+            )
             conn.commit()
-            cycle_id = cursor.lastrowid
-            cursor.execute("SELECT * FROM cycles WHERE id = ?", (cycle_id,))
+            _execute(cursor, "SELECT * FROM cycles WHERE id = ?", (cycle_id,))
             row = cursor.fetchone()
-        return dict(row)
+        return _row_to_dict(row)
 
 def update_cycle_salary(cycle_id: int, salary: float):
     with get_connection() as conn:
         cursor = conn.cursor()
-        cursor.execute("UPDATE cycles SET salary = ? WHERE id = ?", (salary, cycle_id))
-        conn.commit()
+        _execute(cursor, "UPDATE cycles SET salary = ? WHERE id = ?", (salary, cycle_id))
+
+def update_cycle_fixed_saving(cycle_id: int, fixed_saving: float):
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        _execute(cursor, "UPDATE cycles SET fixed_saving = ? WHERE id = ?", (max(0.0, float(fixed_saving)), cycle_id))
 
 def get_cycle_by_id(cycle_id: int) -> Optional[Dict[str, Any]]:
     with get_connection() as conn:
         cursor = conn.cursor()
-        cursor.execute("SELECT * FROM cycles WHERE id = ?", (cycle_id,))
-        row = cursor.fetchone()
-        return dict(row) if row else None
+        _execute(cursor, "SELECT * FROM cycles WHERE id = ?", (cycle_id,))
+        return _row_to_dict(cursor.fetchone())
 
 def get_cycle_by_month(user_id: int, month_key: str) -> Optional[Dict[str, Any]]:
     with get_connection() as conn:
         cursor = conn.cursor()
-        cursor.execute("SELECT * FROM cycles WHERE user_id = ? AND month_key = ?", (user_id, month_key))
-        row = cursor.fetchone()
-        return dict(row) if row else None
+        _execute(cursor, "SELECT * FROM cycles WHERE user_id = ? AND month_key = ?", (user_id, month_key))
+        return _row_to_dict(cursor.fetchone())
 
 def get_all_cycles(user_id: int) -> List[Dict[str, Any]]:
     with get_connection() as conn:
         cursor = conn.cursor()
-        cursor.execute("SELECT * FROM cycles WHERE user_id = ? ORDER BY month_key DESC", (user_id,))
-        return [dict(r) for r in cursor.fetchall()]
+        _execute(cursor, "SELECT * FROM cycles WHERE user_id = ? ORDER BY month_key DESC", (user_id,))
+        return [_row_to_dict(r) for r in cursor.fetchall()]
 
 def get_previous_cycle(user_id: int, current_cycle_id: int) -> Optional[Dict[str, Any]]:
     with get_connection() as conn:
         cursor = conn.cursor()
-        cursor.execute("""
-            SELECT * FROM cycles 
-            WHERE user_id = ? AND id != ? AND created_at < (SELECT created_at FROM cycles WHERE id = ?)
-            ORDER BY created_at DESC LIMIT 1
-        """, (user_id, current_cycle_id, current_cycle_id))
-        row = cursor.fetchone()
-        return dict(row) if row else None
+        _execute(
+            cursor,
+            """
+            SELECT * FROM cycles
+            WHERE user_id = ? AND id != ? AND month_key < (SELECT month_key FROM cycles WHERE id = ?)
+            ORDER BY month_key DESC LIMIT 1
+            """,
+            (user_id, current_cycle_id, current_cycle_id)
+        )
+        return _row_to_dict(cursor.fetchone())
 
 # --- FIXED EXPENSES ---
 
 def add_fixed_expense(cycle_id: int, title: str, amount: float, category: str = "Fixed Expense") -> int:
     with get_connection() as conn:
         cursor = conn.cursor()
-        cursor.execute("""
+        return _insert_returning_id(
+            cursor,
+            """
             INSERT INTO fixed_expenses (cycle_id, title, amount, category)
             VALUES (?, ?, ?, ?)
-        """, (cycle_id, title.strip(), amount, category))
-        conn.commit()
-        return cursor.lastrowid
+            """,
+            (cycle_id, title.strip(), amount, category)
+        )
 
 def delete_fixed_expense(fixed_id: int):
     with get_connection() as conn:
         cursor = conn.cursor()
-        cursor.execute("DELETE FROM fixed_expenses WHERE id = ?", (fixed_id,))
-        conn.commit()
+        _execute(cursor, "DELETE FROM fixed_expenses WHERE id = ?", (fixed_id,))
 
 def clear_fixed_expenses(cycle_id: int):
     with get_connection() as conn:
         cursor = conn.cursor()
-        cursor.execute("DELETE FROM fixed_expenses WHERE cycle_id = ?", (cycle_id,))
-        conn.commit()
+        _execute(cursor, "DELETE FROM fixed_expenses WHERE cycle_id = ?", (cycle_id,))
 
 def get_fixed_expenses(cycle_id: int) -> List[Dict[str, Any]]:
     with get_connection() as conn:
         cursor = conn.cursor()
-        cursor.execute("SELECT * FROM fixed_expenses WHERE cycle_id = ? ORDER BY amount DESC", (cycle_id,))
-        return [dict(r) for r in cursor.fetchall()]
+        _execute(cursor, "SELECT * FROM fixed_expenses WHERE cycle_id = ? ORDER BY amount DESC", (cycle_id,))
+        return [_row_to_dict(r) for r in cursor.fetchall()]
 
 def copy_fixed_expenses(source_cycle_id: int, target_cycle_id: int) -> int:
     source_items = get_fixed_expenses(source_cycle_id)
@@ -197,39 +530,96 @@ def copy_fixed_expenses(source_cycle_id: int, target_cycle_id: int) -> int:
         cursor = conn.cursor()
         count = 0
         for item in source_items:
-            cursor.execute("""
+            _execute(
+                cursor,
+                """
                 INSERT INTO fixed_expenses (cycle_id, title, amount, category)
                 VALUES (?, ?, ?, ?)
-            """, (target_cycle_id, item['title'], item['amount'], item['category']))
+                """,
+                (target_cycle_id, item['title'], item['amount'], item['category'])
+            )
             count += 1
-        conn.commit()
         return count
 
 # --- TRANSACTIONS ---
 
-def add_transaction(cycle_id: int, user_id: int, trans_type: str, amount: float, category: str, note: str) -> int:
+def add_transaction(
+    cycle_id: int,
+    user_id: int,
+    trans_type: str,
+    amount: float,
+    category: str,
+    note: str,
+    payment_method: str = "card",
+) -> int:
+    method = payment_method.strip().lower()
+    if method not in ("card", "cash"):
+        method = "card"
     with get_connection() as conn:
         cursor = conn.cursor()
-        cursor.execute("""
-            INSERT INTO transactions (cycle_id, user_id, type, amount, category, note)
+        return _insert_returning_id(
+            cursor,
+            """
+            INSERT INTO transactions (cycle_id, user_id, type, amount, category, note, payment_method)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (cycle_id, user_id, trans_type.lower(), amount, category.strip(), note.strip(), method)
+        )
+
+
+def add_wallet_transfer(
+    cycle_id: int,
+    user_id: int,
+    from_method: str,
+    to_method: str,
+    amount: float,
+    note: str = "",
+) -> int:
+    fm = from_method.strip().lower()
+    tm = to_method.strip().lower()
+    if fm not in ("card", "cash") or tm not in ("card", "cash") or fm == tm:
+        raise ValueError("Invalid transfer direction")
+    clean_note = note.strip() or ("ATM Cash Withdrawal" if fm == "card" else "Cash Deposit to Card")
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        return _insert_returning_id(
+            cursor,
+            """
+            INSERT INTO wallet_transfers (cycle_id, user_id, from_method, to_method, amount, note)
             VALUES (?, ?, ?, ?, ?, ?)
-        """, (cycle_id, user_id, trans_type.lower(), amount, category.strip(), note.strip()))
-        conn.commit()
-        return cursor.lastrowid
+            """,
+            (cycle_id, user_id, fm, tm, float(amount), clean_note),
+        )
+
+
+def delete_wallet_transfer(transfer_id: int, user_id: int) -> bool:
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        _execute(cursor, "DELETE FROM wallet_transfers WHERE id = ? AND user_id = ?", (transfer_id, user_id))
+        return cursor.rowcount > 0
+
+
+def get_cycle_transfers(cycle_id: int, limit: int = 100) -> List[Dict[str, Any]]:
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        _execute(
+            cursor,
+            "SELECT * FROM wallet_transfers WHERE cycle_id = ? ORDER BY timestamp DESC, id DESC LIMIT ?",
+            (cycle_id, limit),
+        )
+        return [_row_to_dict(r) for r in cursor.fetchall()]
 
 def delete_transaction(transaction_id: int, user_id: int) -> bool:
     with get_connection() as conn:
         cursor = conn.cursor()
-        cursor.execute("DELETE FROM transactions WHERE id = ? AND user_id = ?", (transaction_id, user_id))
-        conn.commit()
+        _execute(cursor, "DELETE FROM transactions WHERE id = ? AND user_id = ?", (transaction_id, user_id))
         return cursor.rowcount > 0
 
 def get_last_transaction(user_id: int) -> Optional[Dict[str, Any]]:
     with get_connection() as conn:
         cursor = conn.cursor()
-        cursor.execute("SELECT * FROM transactions WHERE user_id = ? ORDER BY id DESC LIMIT 1", (user_id,))
-        row = cursor.fetchone()
-        return dict(row) if row else None
+        _execute(cursor, "SELECT * FROM transactions WHERE user_id = ? ORDER BY id DESC LIMIT 1", (user_id,))
+        return _row_to_dict(cursor.fetchone())
 
 def get_cycle_transactions(cycle_id: int, limit: Optional[int] = None, offset: int = 0) -> List[Dict[str, Any]]:
     with get_connection() as conn:
@@ -239,17 +629,27 @@ def get_cycle_transactions(cycle_id: int, limit: Optional[int] = None, offset: i
         if limit is not None:
             query += " LIMIT ? OFFSET ?"
             params.extend([limit, offset])
-        cursor.execute(query, params)
-        return [dict(r) for r in cursor.fetchall()]
+        _execute(cursor, query, tuple(params))
+        return [_row_to_dict(r) for r in cursor.fetchall()]
 
 def count_cycle_transactions(cycle_id: int) -> int:
     with get_connection() as conn:
         cursor = conn.cursor()
-        cursor.execute("SELECT COUNT(*) as count FROM transactions WHERE cycle_id = ?", (cycle_id,))
+        _execute(cursor, "SELECT COUNT(*) as count FROM transactions WHERE cycle_id = ?", (cycle_id,))
         row = cursor.fetchone()
-        return row['count'] if row else 0
+        return int(row['count']) if row else 0
 
 # --- SUMMARY & ANALYTICS ---
+
+_FIXED_SAVING_RE = re.compile(r'(?i)(?:\bsavings?\b|\bvault\b|ادخار|توفير|تحويش)')
+
+
+def is_fixed_saving_item(item: Dict[str, Any]) -> bool:
+    """Return True if a fixed item represents monthly savings rather than a bill/expense."""
+    if str(item.get("category", "")).strip().lower() == "fixed saving":
+        return True
+    return bool(_FIXED_SAVING_RE.search(str(item.get("title", ""))))
+
 
 def get_cycle_summary(cycle_id: int) -> Dict[str, Any]:
     cycle = get_cycle_by_id(cycle_id)
@@ -257,45 +657,166 @@ def get_cycle_summary(cycle_id: int) -> Dict[str, Any]:
         return {}
 
     fixed_list = get_fixed_expenses(cycle_id)
-    total_fixed = sum(item['amount'] for item in fixed_list)
-    salary = cycle['salary']
-    remaining_after_fixed = salary - total_fixed
+    fixed_saving_col = float(cycle.get('fixed_saving') or 0.0)
+    total_fixed = 0.0
+    fixed_saving_items = 0.0
+    deduped_fixed = []
+    for item in fixed_list:
+        amt = float(item['amount'])
+        is_sav = is_fixed_saving_item(item)
+        item['is_saving'] = is_sav
+        if is_sav:
+            if fixed_saving_col > 0:
+                # Prevent double-counting when Fixed Monthly Saving is already set
+                continue
+            fixed_saving_items += amt
+        else:
+            total_fixed += amt
+        deduped_fixed.append(item)
+
+    fixed_list = deduped_fixed
+    salary = float(cycle['salary'])
+    user_id = int(cycle['user_id'])
+    month_key = cycle['month_key']
+    fixed_saving = fixed_saving_col if fixed_saving_col > 0 else fixed_saving_items
+
+    installments_list = get_installments_for_cycle(user_id, month_key)
+    active_installments = [inst for inst in installments_list if inst['is_active_in_cycle']]
+    installments_card = sum(inst['monthly_amount'] for inst in active_installments if inst['payment_method'] != 'cash')
+    installments_cash = sum(inst['monthly_amount'] for inst in active_installments if inst['payment_method'] == 'cash')
+    total_installments = installments_card + installments_cash
+
+    remaining_after_fixed = salary - total_fixed - fixed_saving - total_installments
 
     with get_connection() as conn:
         cursor = conn.cursor()
-        
-        # Variable expenses sum
-        cursor.execute("SELECT COALESCE(SUM(amount), 0.0) as total FROM transactions WHERE cycle_id = ? AND type = 'expense'", (cycle_id,))
-        total_variable = cursor.fetchone()['total']
 
-        # Credits sum
-        cursor.execute("SELECT COALESCE(SUM(amount), 0.0) as total FROM transactions WHERE cycle_id = ? AND type = 'credit'", (cycle_id,))
-        total_credits = cursor.fetchone()['total']
+        _execute(cursor, "SELECT COALESCE(SUM(amount), 0.0) as total FROM transactions WHERE cycle_id = ? AND type = 'expense'", (cycle_id,))
+        total_variable = float(cursor.fetchone()['total'])
 
-        # Current available remaining balance
-        # Formula: (Salary + Total Credits) - (Fixed Expenses + Variable Expenses)
-        remaining_balance = (salary + total_credits) - (total_fixed + total_variable)
+        _execute(cursor, "SELECT COALESCE(SUM(amount), 0.0) as total FROM transactions WHERE cycle_id = ? AND type = 'credit'", (cycle_id,))
+        total_credits = float(cursor.fetchone()['total'])
 
-        # Categories breakdown for variable expenses
-        cursor.execute("""
+        _execute(
+            cursor,
+            """
+            SELECT
+                COALESCE(SUM(CASE WHEN type = 'expense' AND COALESCE(payment_method, 'card') = 'card' THEN amount ELSE 0 END), 0.0) as card_exp,
+                COALESCE(SUM(CASE WHEN type = 'expense' AND payment_method = 'cash' THEN amount ELSE 0 END), 0.0) as cash_exp,
+                COALESCE(SUM(CASE WHEN type = 'credit' AND COALESCE(payment_method, 'card') = 'card' THEN amount ELSE 0 END), 0.0) as card_cred,
+                COALESCE(SUM(CASE WHEN type = 'credit' AND payment_method = 'cash' THEN amount ELSE 0 END), 0.0) as cash_cred
+            FROM transactions
+            WHERE cycle_id = ?
+            """,
+            (cycle_id,),
+        )
+        m_row = cursor.fetchone()
+        card_expenses = float(m_row["card_exp"])
+        cash_expenses = float(m_row["cash_exp"])
+        card_credits = float(m_row["card_cred"])
+        cash_credits = float(m_row["cash_cred"])
+
+        _execute(
+            cursor,
+            """
+            SELECT
+                COALESCE(SUM(CASE WHEN from_method = 'card' AND to_method = 'cash' THEN amount ELSE 0 END), 0.0) as c2cash,
+                COALESCE(SUM(CASE WHEN from_method = 'cash' AND to_method = 'card' THEN amount ELSE 0 END), 0.0) as cash2c
+            FROM wallet_transfers
+            WHERE cycle_id = ?
+            """,
+            (cycle_id,),
+        )
+        t_row = cursor.fetchone()
+        transfers_card_to_cash = float(t_row["c2cash"])
+        transfers_cash_to_card = float(t_row["cash2c"])
+
+        _execute(
+            cursor,
+            """
+            SELECT
+                COALESCE(SUM(CASE WHEN cycle_id = ? AND direction = 'borrowed' AND COALESCE(payment_method, 'cash') = 'card' THEN amount ELSE 0 END), 0.0) -
+                COALESCE(SUM(CASE WHEN cycle_id = ? AND direction = 'lent' AND COALESCE(payment_method, 'cash') = 'card' THEN amount ELSE 0 END), 0.0) +
+                COALESCE(SUM(CASE WHEN settled = 1 AND settled_cycle_id = ? AND direction = 'lent' AND COALESCE(settled_method, payment_method) = 'card' THEN amount ELSE 0 END), 0.0) -
+                COALESCE(SUM(CASE WHEN settled = 1 AND settled_cycle_id = ? AND direction = 'borrowed' AND COALESCE(settled_method, payment_method) = 'card' THEN amount ELSE 0 END), 0.0) as iou_card,
+                COALESCE(SUM(CASE WHEN cycle_id = ? AND direction = 'borrowed' AND COALESCE(payment_method, 'cash') = 'cash' THEN amount ELSE 0 END), 0.0) -
+                COALESCE(SUM(CASE WHEN cycle_id = ? AND direction = 'lent' AND COALESCE(payment_method, 'cash') = 'cash' THEN amount ELSE 0 END), 0.0) +
+                COALESCE(SUM(CASE WHEN settled = 1 AND settled_cycle_id = ? AND direction = 'lent' AND COALESCE(settled_method, payment_method) = 'cash' THEN amount ELSE 0 END), 0.0) -
+                COALESCE(SUM(CASE WHEN settled = 1 AND settled_cycle_id = ? AND direction = 'borrowed' AND COALESCE(settled_method, payment_method) = 'cash' THEN amount ELSE 0 END), 0.0) as iou_cash
+            FROM ious
+            WHERE affect_balance = 1 AND (cycle_id = ? OR settled_cycle_id = ?)
+            """,
+            (cycle_id, cycle_id, cycle_id, cycle_id, cycle_id, cycle_id, cycle_id, cycle_id, cycle_id, cycle_id),
+        )
+        iou_row = cursor.fetchone()
+        iou_net_card = float(iou_row["iou_card"])
+        iou_net_cash = float(iou_row["iou_cash"])
+        iou_net = iou_net_card + iou_net_cash
+        iou_inflow = max(0.0, iou_net)
+        iou_outflow = max(0.0, -iou_net)
+
+        _execute(
+            cursor,
+            """
+            SELECT
+                COALESCE(SUM(CASE WHEN type = 'deposit' THEN amount ELSE 0 END), 0.0) -
+                COALESCE(SUM(CASE WHEN type = 'withdraw' THEN amount ELSE 0 END), 0.0) as net_saved
+            FROM savings
+            WHERE cycle_id = ? AND deduct_from_cycle = 1
+            """,
+            (cycle_id,),
+        )
+        extra_saved = float(cursor.fetchone()['net_saved'])
+        total_saved = fixed_saving + extra_saved
+
+        remaining_balance = (salary + total_credits + iou_net) - (total_fixed + fixed_saving + total_installments + total_variable + extra_saved)
+        card_balance = (salary + card_credits + transfers_cash_to_card + iou_net_card) - (total_fixed + fixed_saving + installments_card + card_expenses + extra_saved + transfers_card_to_cash)
+        cash_balance = (cash_credits + transfers_card_to_cash + iou_net_cash) - (installments_cash + cash_expenses + transfers_cash_to_card)
+
+        _execute(
+            cursor,
+            """
             SELECT category, SUM(amount) as cat_total, COUNT(*) as cat_count
-            FROM transactions 
+            FROM transactions
             WHERE cycle_id = ? AND type = 'expense'
             GROUP BY category
             ORDER BY cat_total DESC
-        """, (cycle_id,))
-        
+            """,
+            (cycle_id,)
+        )
+
         cats_raw = cursor.fetchall()
+        budgets_map = get_category_budgets(user_id)
         category_breakdown = []
+        budget_alerts = []
         highest_category = None
 
         for idx, row in enumerate(cats_raw):
-            pct = (row['cat_total'] / total_variable * 100.0) if total_variable > 0 else 0.0
+            cat_name = row['category']
+            cat_total = float(row['cat_total'])
+            pct = (cat_total / total_variable * 100.0) if total_variable > 0 else 0.0
+            limit_val = budgets_map.get(cat_name)
+            budget_pct = (cat_total / limit_val * 100.0) if (limit_val and limit_val > 0) else None
+            budget_status = None
+            if budget_pct is not None:
+                budget_status = "over" if budget_pct >= 100.0 else ("warning" if budget_pct >= 80.0 else "ok")
+                if budget_status in ("over", "warning"):
+                    budget_alerts.append({
+                        "category": cat_name,
+                        "spent": round(cat_total, 2),
+                        "limit": round(limit_val, 2),
+                        "percentage": round(budget_pct, 1),
+                        "status": budget_status,
+                    })
+
             cat_data = {
-                'category': row['category'],
-                'total': row['cat_total'],
-                'count': row['cat_count'],
-                'percentage': pct
+                'category': cat_name,
+                'total': cat_total,
+                'count': int(row['cat_count']),
+                'percentage': pct,
+                'budget_limit': round(limit_val, 2) if limit_val else None,
+                'budget_pct': round(budget_pct, 1) if budget_pct is not None else None,
+                'budget_status': budget_status,
             }
             category_breakdown.append(cat_data)
             if idx == 0:
@@ -306,15 +827,263 @@ def get_cycle_summary(cycle_id: int) -> Dict[str, Any]:
             'salary': salary,
             'fixed_expenses': fixed_list,
             'total_fixed': total_fixed,
+            'installments_list': installments_list,
+            'active_installments': active_installments,
+            'total_installments': round(total_installments, 2),
             'remaining_after_fixed': remaining_after_fixed,
             'total_variable': total_variable,
             'total_credits': total_credits,
-            'total_inflow': salary + total_credits,
-            'total_outflow': total_fixed + total_variable,
+            'total_inflow': salary + total_credits + iou_inflow,
+            'total_outflow': total_fixed + total_installments + total_variable + iou_outflow,
+            'fixed_saving': fixed_saving,
+            'extra_saved': extra_saved,
+            'total_saved': total_saved,
+            'iou_net': round(iou_net, 2),
+            'iou_inflow': round(iou_inflow, 2),
+            'iou_outflow': round(iou_outflow, 2),
             'remaining_balance': remaining_balance,
+            'card_balance': round(card_balance, 2),
+            'cash_balance': round(cash_balance, 2),
+            'card_expenses': round(card_expenses, 2),
+            'cash_expenses': round(cash_expenses, 2),
+            'card_credits': round(card_credits, 2),
+            'cash_credits': round(cash_credits, 2),
+            'transfers_card_to_cash': round(transfers_card_to_cash, 2),
+            'transfers_cash_to_card': round(transfers_cash_to_card, 2),
+            'budgets': budgets_map,
+            'budget_alerts': budget_alerts,
             'category_breakdown': category_breakdown,
             'highest_category': highest_category
         }
+
+
+# --- CUMULATIVE SAVINGS VAULT ---
+
+def add_savings_entry(
+    user_id: int,
+    entry_type: str,
+    amount: float,
+    note: str = "",
+    cycle_id: Optional[int] = None,
+    deduct_from_cycle: bool = True,
+) -> int:
+    clean_type = entry_type.strip().lower()
+    if clean_type not in ("deposit", "withdraw"):
+        raise ValueError("Invalid savings entry type")
+    deduct_flag = 1 if (deduct_from_cycle and cycle_id is not None) else 0
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        return _insert_returning_id(
+            cursor,
+            """
+            INSERT INTO savings (user_id, cycle_id, type, amount, note, deduct_from_cycle)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (user_id, cycle_id, clean_type, float(amount), note.strip(), deduct_flag),
+        )
+
+
+def delete_savings_entry(savings_id: int, user_id: int) -> bool:
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        _execute(cursor, "DELETE FROM savings WHERE id = ? AND user_id = ?", (savings_id, user_id))
+        return cursor.rowcount > 0
+
+
+def get_last_savings_entry(user_id: int) -> Optional[Dict[str, Any]]:
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        _execute(cursor, "SELECT * FROM savings WHERE user_id = ? ORDER BY id DESC LIMIT 1", (user_id,))
+        return _row_to_dict(cursor.fetchone())
+
+
+def get_savings_entries(user_id: int, limit: int = 100) -> List[Dict[str, Any]]:
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        _execute(
+            cursor,
+            """
+            SELECT s.*, c.month_key
+            FROM savings s
+            LEFT JOIN cycles c ON s.cycle_id = c.id
+            WHERE s.user_id = ?
+            ORDER BY s.timestamp DESC, s.id DESC
+            LIMIT ?
+            """,
+            (user_id, limit),
+        )
+        return [_row_to_dict(r) for r in cursor.fetchall()]
+
+
+def get_savings_overview(user_id: int, active_cycle_id: Optional[int] = None) -> Dict[str, Any]:
+    """Return cumulative savings balance, goal progress, per-month history, and collectible surplus."""
+    settings = get_or_create_user_settings(user_id)
+    savings_goal = float(settings.get("savings_goal") or 0.0)
+    entries = get_savings_entries(user_id, limit=100)
+
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        _execute(
+            cursor,
+            """
+            SELECT
+                COALESCE(SUM(CASE WHEN type = 'deposit' THEN amount ELSE 0 END), 0.0) as deposited,
+                COALESCE(SUM(CASE WHEN type = 'withdraw' THEN amount ELSE 0 END), 0.0) as withdrawn
+            FROM savings
+            WHERE user_id = ?
+            """,
+            (user_id,),
+        )
+        totals = cursor.fetchone()
+        manual_deposited = float(totals["deposited"])
+        total_withdrawn = float(totals["withdrawn"])
+
+        # Saved per linked cycle (all entries linked to a cycle_id, even if not deducted from cycle)
+        _execute(
+            cursor,
+            """
+            SELECT
+                cycle_id,
+                COALESCE(SUM(CASE WHEN type = 'deposit' THEN amount ELSE 0 END), 0.0) -
+                COALESCE(SUM(CASE WHEN type = 'withdraw' THEN amount ELSE 0 END), 0.0) as net_saved
+            FROM savings
+            WHERE user_id = ? AND cycle_id IS NOT NULL
+            GROUP BY cycle_id
+            """,
+            (user_id,),
+        )
+        saved_by_cycle = {int(r["cycle_id"]): float(r["net_saved"]) for r in cursor.fetchall()}
+
+    cycles = get_all_cycles(user_id)
+    monthly_breakdown: List[Dict[str, Any]] = []
+    collectible_cycles: List[Dict[str, Any]] = []
+    total_fixed_savings = 0.0
+    total_collectible_past = 0.0
+    total_collectible_all = 0.0
+    contributing_months = 0
+
+    for c in cycles:
+        cid = int(c["id"])
+        summary = get_cycle_summary(cid)
+        rem = float(summary.get("remaining_balance", 0.0))
+        fixed_sav = float(summary.get("fixed_saving", 0.0))
+        extra_sav = saved_by_cycle.get(cid, 0.0)
+        saved_amt = fixed_sav + extra_sav
+        total_fixed_savings += fixed_sav
+        is_active = (active_cycle_id is not None and cid == int(active_cycle_id))
+
+        if saved_amt > 0:
+            contributing_months += 1
+
+        row_data = {
+            "cycle_id": cid,
+            "month_key": c["month_key"],
+            "cycle_start": c["cycle_start"],
+            "cycle_end": c["cycle_end"],
+            "salary": float(c["salary"]),
+            "fixed_saving": round(fixed_sav, 2),
+            "extra_saved": round(extra_sav, 2),
+            "saved_amount": round(saved_amt, 2),
+            "remaining_balance": round(rem, 2),
+            "is_active": is_active,
+        }
+        if saved_amt != 0 or rem > 0:
+            monthly_breakdown.append(row_data)
+
+        if rem > 0.005:
+            collectible_cycles.append(row_data)
+            total_collectible_all += rem
+            if not is_active:
+                total_collectible_past += rem
+
+    total_deposited = total_fixed_savings + manual_deposited
+    cumulative_balance = total_deposited - total_withdrawn
+
+    goal_progress_pct = (
+        min(100.0, max(0.0, (cumulative_balance / savings_goal) * 100.0))
+        if savings_goal > 0
+        else 0.0
+    )
+
+    return {
+        "cumulative_balance": round(cumulative_balance, 2),
+        "total_fixed_savings": round(total_fixed_savings, 2),
+        "manual_deposited": round(manual_deposited, 2),
+        "total_deposited": round(total_deposited, 2),
+        "total_withdrawn": round(total_withdrawn, 2),
+        "savings_goal": round(savings_goal, 2),
+        "goal_progress_pct": round(goal_progress_pct, 1),
+        "contributing_months": contributing_months,
+        "monthly_breakdown": monthly_breakdown,
+        "collectible_cycles": collectible_cycles,
+        "total_collectible_past": round(total_collectible_past, 2),
+        "total_collectible_all": round(total_collectible_all, 2),
+        "entries": entries,
+    }
+
+
+def collect_cycle_savings(
+    user_id: int,
+    cycle_id: int,
+    amount: Optional[float] = None,
+    note: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    """Transfer available remaining balance (or custom amount) from a cycle into cumulative savings."""
+    cycle = get_cycle_by_id(cycle_id)
+    if not cycle or int(cycle["user_id"]) != int(user_id):
+        return None
+
+    summary = get_cycle_summary(cycle_id)
+    available = float(summary.get("remaining_balance", 0.0))
+    save_amount = available if amount is None else float(amount)
+
+    if save_amount <= 0 or available <= 0:
+        return None
+
+    # Cap to available remaining balance if sweeping or saving from cycle
+    if amount is None:
+        save_amount = available
+
+    entry_note = (note or "").strip() or f"Saved surplus from {cycle['month_key']}"
+    entry_id = add_savings_entry(
+        user_id=user_id,
+        entry_type="deposit",
+        amount=round(save_amount, 2),
+        note=entry_note,
+        cycle_id=cycle_id,
+        deduct_from_cycle=True,
+    )
+    return {
+        "entry_id": entry_id,
+        "cycle_id": cycle_id,
+        "month_key": cycle["month_key"],
+        "amount": round(save_amount, 2),
+    }
+
+
+def collect_all_months_savings(
+    user_id: int,
+    exclude_cycle_id: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Sweep remaining positive balance from all cycles (or all past cycles) into cumulative savings."""
+    cycles = get_all_cycles(user_id)
+    collected: List[Dict[str, Any]] = []
+    total_collected = 0.0
+
+    for c in reversed(cycles):  # Chronological order
+        cid = int(c["id"])
+        if exclude_cycle_id is not None and cid == int(exclude_cycle_id):
+            continue
+        res = collect_cycle_savings(user_id, cid)
+        if res:
+            collected.append(res)
+            total_collected += res["amount"]
+
+    return {
+        "collected_count": len(collected),
+        "total_collected": round(total_collected, 2),
+        "months": collected,
+    }
 
 def export_cycle_transactions_csv(cycle_id: int) -> str:
     """Generate a clean CSV string of all transactions for the cycle."""
@@ -325,16 +1094,233 @@ def export_cycle_transactions_csv(cycle_id: int) -> str:
     txs = get_cycle_transactions(cycle_id)
     output = io.StringIO()
     writer = csv.writer(output)
-    
-    # Headers
-    writer.writerow(["ID", "Date & Time", "Type", "Category", "Amount", "Note"])
-    for t in reversed(txs):  # Chronological order
+
+    writer.writerow(["ID", "Date & Time", "Type", "Category", "Amount", "Note", "Method"])
+    for t in reversed(txs):
         writer.writerow([
             t['id'],
             t['timestamp'],
             t['type'].upper(),
             t['category'],
-            f"{t['amount']:.2f}",
-            t['note']
+            f"{float(t['amount']):.2f}",
+            t['note'],
+            (t.get('payment_method') or 'card').upper(),
         ])
     return output.getvalue()
+
+
+# --- CATEGORY BUDGET CAPS ---
+
+def set_category_budget(user_id: int, category: str, monthly_limit: float):
+    clean_cat = category.strip()
+    limit_val = float(monthly_limit)
+    if limit_val <= 0:
+        delete_category_budget(user_id, clean_cat)
+        return
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        _execute(cursor, "SELECT id FROM category_budgets WHERE user_id = ? AND category = ?", (user_id, clean_cat))
+        row = cursor.fetchone()
+        if row:
+            _execute(
+                cursor,
+                "UPDATE category_budgets SET monthly_limit = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (limit_val, row["id"]),
+            )
+        else:
+            _execute(
+                cursor,
+                "INSERT INTO category_budgets (user_id, category, monthly_limit) VALUES (?, ?, ?)",
+                (user_id, clean_cat, limit_val),
+            )
+
+
+def delete_category_budget(user_id: int, category: str):
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        _execute(cursor, "DELETE FROM category_budgets WHERE user_id = ? AND category = ?", (user_id, category.strip()))
+
+
+def get_category_budgets(user_id: int) -> Dict[str, float]:
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        _execute(cursor, "SELECT category, monthly_limit FROM category_budgets WHERE user_id = ?", (user_id,))
+        return {r["category"]: float(r["monthly_limit"]) for r in cursor.fetchall()}
+
+
+# --- INSTALLMENTS & COUNTDOWN TRACKER ---
+
+def _month_diff(start_key: str, target_key: str) -> int:
+    y1, m1 = [int(x) for x in start_key.split("-")]
+    y2, m2 = [int(x) for x in target_key.split("-")]
+    return (y2 - y1) * 12 + (m2 - m1)
+
+
+def _add_months(month_key: str, offset: int) -> str:
+    y, m = [int(x) for x in month_key.split("-")]
+    total = (y * 12 + (m - 1)) + offset
+    ny, nm = divmod(total, 12)
+    return f"{ny:04d}-{nm + 1:02d}"
+
+
+def add_installment(
+    user_id: int,
+    title: str,
+    monthly_amount: float,
+    total_months: int,
+    active_month_key: str,
+    current_installment: int = 1,
+    payment_method: str = "card",
+) -> int:
+    curr_idx = max(1, min(int(total_months), int(current_installment)))
+    start_month_key = _add_months(active_month_key, -(curr_idx - 1))
+    method = payment_method.strip().lower()
+    if method not in ("card", "cash"):
+        method = "card"
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        return _insert_returning_id(
+            cursor,
+            """
+            INSERT INTO installments (user_id, title, monthly_amount, total_months, start_month_key, payment_method)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (user_id, title.strip(), float(monthly_amount), int(total_months), start_month_key, method),
+        )
+
+
+def delete_installment(installment_id: int, user_id: int) -> bool:
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        _execute(cursor, "DELETE FROM installments WHERE id = ? AND user_id = ?", (installment_id, user_id))
+        return cursor.rowcount > 0
+
+
+def get_installments_for_cycle(user_id: int, month_key: str) -> List[Dict[str, Any]]:
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        _execute(cursor, "SELECT * FROM installments WHERE user_id = ? ORDER BY id DESC", (user_id,))
+        rows = [_row_to_dict(r) for r in cursor.fetchall()]
+
+    result: List[Dict[str, Any]] = []
+    for r in rows:
+        total_m = int(r["total_months"])
+        m_num = _month_diff(r["start_month_key"], month_key) + 1
+        is_active = (1 <= m_num <= total_m)
+        is_completed = (m_num > total_m)
+        rem_months = max(0, total_m - max(0, m_num))
+        end_month_key = _add_months(r["start_month_key"], total_m - 1)
+        result.append({
+            **r,
+            "monthly_amount": float(r["monthly_amount"]),
+            "total_months": total_m,
+            "current_month_num": m_num,
+            "remaining_months": rem_months,
+            "end_month_key": end_month_key,
+            "is_active_in_cycle": is_active,
+            "is_completed": is_completed,
+            "just_finished": (m_num == total_m + 1),
+        })
+    return result
+
+
+# --- MONEY LENT / BORROWED (IOU TRACKER) ---
+
+def add_iou(
+    user_id: int,
+    cycle_id: int,
+    direction: str,
+    person: str,
+    amount: float,
+    payment_method: str = "cash",
+    note: str = "",
+    affect_balance: bool = True,
+) -> int:
+    clean_dir = direction.strip().lower()
+    if clean_dir not in ("lent", "borrowed"):
+        raise ValueError("Invalid IOU direction")
+    method = payment_method.strip().lower()
+    if method not in ("card", "cash"):
+        method = "cash"
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        return _insert_returning_id(
+            cursor,
+            """
+            INSERT INTO ious (user_id, cycle_id, direction, person, amount, payment_method, note, affect_balance)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (user_id, cycle_id, clean_dir, person.strip(), float(amount), method, note.strip(), 1 if affect_balance else 0),
+        )
+
+
+def settle_iou(
+    iou_id: int,
+    user_id: int,
+    settled_cycle_id: int,
+    settled_method: Optional[str] = None,
+) -> bool:
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        _execute(cursor, "SELECT * FROM ious WHERE id = ? AND user_id = ? AND settled = 0", (iou_id, user_id))
+        row = cursor.fetchone()
+        if not row:
+            return False
+        method = (settled_method or row["payment_method"] or "cash").strip().lower()
+        if method not in ("card", "cash"):
+            method = "cash"
+        _execute(
+            cursor,
+            """
+            UPDATE ious
+            SET settled = 1, settled_cycle_id = ?, settled_method = ?, settled_at = CURRENT_TIMESTAMP
+            WHERE id = ? AND user_id = ?
+            """,
+            (settled_cycle_id, method, iou_id, user_id),
+        )
+        return cursor.rowcount > 0
+
+
+def delete_iou(iou_id: int, user_id: int) -> bool:
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        _execute(cursor, "DELETE FROM ious WHERE id = ? AND user_id = ?", (iou_id, user_id))
+        return cursor.rowcount > 0
+
+
+def get_ious(user_id: int) -> Dict[str, Any]:
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        _execute(cursor, "SELECT * FROM ious WHERE user_id = ? ORDER BY settled ASC, id DESC", (user_id,))
+        entries = [_row_to_dict(r) for r in cursor.fetchall()]
+
+    total_lent_open = sum(float(e["amount"]) for e in entries if e["direction"] == "lent" and not e["settled"])
+    total_borrowed_open = sum(float(e["amount"]) for e in entries if e["direction"] == "borrowed" and not e["settled"])
+    return {
+        "entries": entries,
+        "total_lent_open": round(total_lent_open, 2),
+        "total_borrowed_open": round(total_borrowed_open, 2),
+        "net_open": round(total_lent_open - total_borrowed_open, 2),
+    }
+
+
+# --- MULTI-MONTH TRENDS ---
+
+def get_multi_month_trends(user_id: int, limit: int = 6) -> List[Dict[str, Any]]:
+    cycles = get_all_cycles(user_id)[:limit]
+    trends: List[Dict[str, Any]] = []
+    for c in reversed(cycles):  # Chronological order
+        s = get_cycle_summary(int(c["id"]))
+        total_spent = float(s.get("total_fixed", 0.0)) + float(s.get("total_installments", 0.0)) + float(s.get("total_variable", 0.0))
+        trends.append({
+            "cycle_id": int(c["id"]),
+            "month_key": c["month_key"],
+            "salary": round(float(s.get("salary", 0.0)), 2),
+            "total_fixed": round(float(s.get("total_fixed", 0.0)), 2),
+            "total_installments": round(float(s.get("total_installments", 0.0)), 2),
+            "total_variable": round(float(s.get("total_variable", 0.0)), 2),
+            "total_spent": round(total_spent, 2),
+            "total_saved": round(float(s.get("total_saved", 0.0)), 2),
+            "remaining_balance": round(float(s.get("remaining_balance", 0.0)), 2),
+        })
+    return trends

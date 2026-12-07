@@ -1,5 +1,6 @@
 from typing import List, Dict, Any, Optional
-from telegram import ReplyKeyboardMarkup, KeyboardButton, InlineKeyboardMarkup, InlineKeyboardButton
+from telegram import ReplyKeyboardMarkup, KeyboardButton, InlineKeyboardMarkup, InlineKeyboardButton, WebAppInfo
+from config import WEB_APP_URL
 from cycle_manager import get_month_name
 
 # Standard Categories with Emojis
@@ -15,12 +16,19 @@ CATEGORIES = [
 
 def get_main_menu_keyboard() -> ReplyKeyboardMarkup:
     """Persistent reply keyboard for fast one-tap navigation."""
+    app_btn = (
+        KeyboardButton("📱 Open App", web_app=WebAppInfo(url=WEB_APP_URL))
+        if WEB_APP_URL.startswith("https://")
+        else KeyboardButton("📱 Open App")
+    )
     keyboard = [
-        [KeyboardButton("📊 Dashboard"), KeyboardButton("💰 Balance")],
+        [app_btn, KeyboardButton("📊 Dashboard")],
+        [KeyboardButton("💰 Balance"), KeyboardButton("🏦 Savings")],
         [KeyboardButton("💸 Add Expense"), KeyboardButton("💵 Add Credit")],
         [KeyboardButton("📜 Detailed Statement"), KeyboardButton("📅 Select Month")],
-        [KeyboardButton("⚙️ Cycle Setup & Fixed"), KeyboardButton("💡 Spending Insights")],
-        [KeyboardButton("⚙️ Settings"), KeyboardButton("❓ Help & Shortcuts")]
+        [KeyboardButton("⚙️ Cycle Setup & Fixed"), KeyboardButton("🤖 AI Summary")],
+        [KeyboardButton("💡 Spending Insights"), KeyboardButton("⚙️ Settings")],
+        [KeyboardButton("❓ Help & Shortcuts")]
     ]
     return ReplyKeyboardMarkup(keyboard, resize_keyboard=True)
 
@@ -48,7 +56,11 @@ def get_dashboard_actions_keyboard(cycle_id: int) -> InlineKeyboardMarkup:
     """Inline buttons under the dashboard message."""
     return InlineKeyboardMarkup([
         [
-            InlineKeyboardButton("📈 Send Visual Chart", callback_data=f"chart_{cycle_id}"),
+            InlineKeyboardButton("🤖 AI Summary", callback_data=f"aisum_{cycle_id}"),
+            InlineKeyboardButton("📈 Visual Chart", callback_data=f"chart_{cycle_id}")
+        ],
+        [
+            InlineKeyboardButton("📊 6-Month Trend", callback_data="trend_chart"),
             InlineKeyboardButton("📜 View Statement", callback_data=f"stmt_{cycle_id}")
         ],
         [
@@ -57,6 +69,9 @@ def get_dashboard_actions_keyboard(cycle_id: int) -> InlineKeyboardMarkup:
         ],
         [
             InlineKeyboardButton("📥 Download CSV", callback_data=f"csv_{cycle_id}")
+        ],
+        [
+            InlineKeyboardButton("🏦 + Add Remaining to Savings (Optional)", callback_data=f"savecyc_{cycle_id}")
         ]
     ])
 
@@ -86,6 +101,9 @@ def get_settings_inline_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
         [
             InlineKeyboardButton("💱 Currency (EGP / USD / SAR / AED...)", callback_data="set_currency")
+        ],
+        [
+            InlineKeyboardButton("📆 Salary Cycle Day (Default: 5)", callback_data="set_cycle_day")
         ],
         [
             InlineKeyboardButton("📅 Weekend Shift Rule", callback_data="set_shift_rule")

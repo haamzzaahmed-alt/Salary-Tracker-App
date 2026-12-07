@@ -22,7 +22,7 @@ async def show_settings_menu(update: Update, context: ContextTypes.DEFAULT_TYPE)
         f"⚙️ *SETTINGS & CONFIGURATION*\n"
         f"━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
         f"💱 *Currency:* `{settings['currency']}`\n"
-        f"📅 *Salary Cycle Day:* Day 5 of every month\n"
+        f"📆 *Salary Cycle Day:* Day {settings['cycle_day']} of every month\n"
         f"🔄 *Weekend Adjustment (Fri/Sat):* `{shift_desc}`\n"
         f"⏰ *Cycle Day Notification Time:* `{notif_time}`\n\n"
         f"Choose an option below to update:"
@@ -74,6 +74,31 @@ async def handle_settings_callbacks(update: Update, context: ContextTypes.DEFAUL
             update_user_setting(user.id, "currency", new_curr)
             await query.edit_message_text(f"✅ Currency updated to *{new_curr}*!", parse_mode="Markdown")
             await show_settings_menu(update, context)
+
+    elif data == "set_cycle_day":
+        days = [1, 5, 10, 15, 20, 25, 28]
+        buttons = []
+        row = []
+        for d in days:
+            row.append(InlineKeyboardButton(f"Day {d}", callback_data=f"cday_set_{d}"))
+            if len(row) == 4:
+                buttons.append(row)
+                row = []
+        if row:
+            buttons.append(row)
+        buttons.append([InlineKeyboardButton("🔙 Back", callback_data="back_to_settings")])
+
+        await query.edit_message_text(
+            "📆 *Select your monthly Salary Cycle Day:*",
+            reply_markup=InlineKeyboardMarkup(buttons),
+            parse_mode="Markdown"
+        )
+
+    elif data.startswith("cday_set_"):
+        d = int(data.replace("cday_set_", ""))
+        update_user_setting(user.id, "cycle_day", d)
+        await query.edit_message_text(f"✅ Salary Cycle Day updated to *Day {d}*!", parse_mode="Markdown")
+        await show_settings_menu(update, context)
 
     elif data == "set_shift_rule":
         buttons = [

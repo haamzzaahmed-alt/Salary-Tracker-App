@@ -1,0 +1,5 @@
+.env
+salary_tracker.db
+*.db-*
+.app_secret
+__pycache__/

@@ -1,14 +1,15 @@
 import logging
 import re
 from typing import Tuple, Optional
-from telegram import Update
+from telegram import Update, InlineKeyboardMarkup, InlineKeyboardButton
 from telegram.ext import ContextTypes, ConversationHandler, CommandHandler, MessageHandler, CallbackQueryHandler, filters
-from config import WEEKEND_SHIFT
+from config import WEEKEND_SHIFT, CYCLE_DAY
 from cycle_manager import get_active_cycle, get_cycle_progress, format_date_human
 from database import (
     get_or_create_user_settings,
     get_or_create_cycle,
     add_transaction,
+    add_wallet_transfer,
     delete_transaction,
     get_cycle_summary,
     get_cycle_by_id
@@ -19,48 +20,9 @@ from keyboards import (
     get_categories_inline_keyboard,
     CATEGORIES
 )
+from categories import KEYWORD_CATEGORIES, detect_category
 
 logger = logging.getLogger(__name__)
-
-# Category auto-detection keyword mapping
-KEYWORD_CATEGORIES = {
-    "Food & Groceries": [
-        "coffee", "tea", "cafe", "starbucks", "costa", "breakfast", "lunch", "dinner",
-        "food", "supermarket", "grocery", "groceries", "carrefour", "kfc", "mcdonalds",
-        "burger", "pizza", "shawarma", "falafel", "bread", "milk", "cheese", "snack",
-        "meat", "chicken", "fruit", "vegetable", "water", "juice", "restaurant", "dining"
-    ],
-    "Transportation": [
-        "uber", "careem", "taxi", "gas", "petrol", "fuel", "bus", "metro", "subway",
-        "train", "flight", "parking", "car", "mechanic", "oil", "toll", "ride"
-    ],
-    "Shopping": [
-        "amazon", "noon", "zara", "h&m", "clothes", "shoes", "shirt", "pants", "dress",
-        "perfume", "watch", "electronics", "gadget", "shopping", "mall", "market"
-    ],
-    "Utilities & Bills": [
-        "electricity", "water bill", "gas bill", "internet", "wifi", "bill", "recharge",
-        "phone", "mobile", "orange", "vodafone", "we", "etisalat", "du", "stc", "maintenance"
-    ],
-    "Health & Medical": [
-        "pharmacy", "medicine", "doctor", "clinic", "hospital", "dentist", "vitamins",
-        "medical", "checkup", "therapy", "lab", "test"
-    ],
-    "Entertainment": [
-        "cinema", "movie", "netflix", "spotify", "youtube", "game", "steam", "playstation",
-        "outing", "party", "trip", "vacation", "hotel", "beach", "subscription"
-    ]
-}
-
-def detect_category(note: str) -> str:
-    """Auto-detects category from note text using keywords."""
-    note_lower = note.lower()
-    for cat, keywords in KEYWORD_CATEGORIES.items():
-        for kw in keywords:
-            # Word boundary search or substring
-            if re.search(r'\b' + re.escape(kw) + r'\b', note_lower):
-                return cat
-    return "Other"
 
 def parse_quick_text(text: str) -> Optional[Tuple[str, float, str, str]]:
     """
@@ -120,28 +82,70 @@ def parse_quick_text(text: str) -> Optional[Tuple[str, float, str, str]]:
 
     return None
 
+
+def parse_quick_text_with_method(text: str) -> Optional[Tuple[str, float, str, str, str]]:
+    """
+    Like parse_quick_text, plus payment_method ('card' or 'cash') and ATM transfer support:
+    - 'atm 2000' or 'withdraw cash 2000' -> ('transfer_c2cash', 2000.0, 'Transfer', 'ATM Cash Withdrawal', 'card')
+    - '50 cash coffee' / '50 coffee cash' -> ('expense', 50.0, 'Food & Groceries', 'coffee', 'cash')
+    """
+    clean = text.strip()
+    m_atm = re.match(r'^(?:atm|withdraw\s+cash)\s+([\d,.]+)\s*(.*)$', clean, re.IGNORECASE)
+    if m_atm:
+        try:
+            amt = float(m_atm.group(1).replace(',', ''))
+            note = m_atm.group(2).strip() or "ATM Cash Withdrawal"
+            return 'transfer_c2cash', amt, "Transfer", note, 'card'
+        except ValueError:
+            pass
+
+    parsed = parse_quick_text(clean)
+    if not parsed:
+        return None
+    trans_type, amount, category, note = parsed
+    method = "card"
+    if re.search(r'(?i)(?:\bcash\b|كاش)', note):
+        method = "cash"
+        cleaned_note = re.sub(r'(?i)\b(?:cash|كاش)\b', '', note).strip(" -·:")
+        note = cleaned_note or ("Cash Expense" if trans_type == "expense" else "Cash Credit")
+        if trans_type == "expense":
+            category = detect_category(note)
+    elif re.search(r'(?i)\b(?:card|visa|bank)\b', note):
+        method = "card"
+        cleaned_note = re.sub(r'(?i)\b(?:card|visa|bank)\b', '', note).strip(" -·:")
+        note = cleaned_note or note
+        if trans_type == "expense":
+            category = detect_category(note)
+
+    return trans_type, amount, category, note, method
+
+
 async def record_transaction_and_respond(
     update: Update,
     user_id: int,
     trans_type: str,
     amount: float,
     category: str,
-    note: str
+    note: str,
+    payment_method: str = "card",
 ):
     """Saves transaction, recalculates balance immediately, and sends confirmation."""
     settings = get_or_create_user_settings(user_id)
     currency = settings.get("currency", "EGP")
     shift_dir = settings.get("weekend_shift", WEEKEND_SHIFT)
+    cycle_day = settings.get("cycle_day", CYCLE_DAY)
 
-    start_date, end_date, month_key = get_active_cycle(shift_direction=shift_dir)
+    start_date, end_date, month_key = get_active_cycle(shift_direction=shift_dir, cycle_day=cycle_day)
     cycle = get_or_create_cycle(user_id, month_key, start_date.isoformat(), end_date.isoformat())
 
     # Add transaction to DB
-    tx_id = add_transaction(cycle['id'], user_id, trans_type, amount, category, note)
+    tx_id = add_transaction(cycle['id'], user_id, trans_type, amount, category, note, payment_method=payment_method)
 
     # Recalculate summary immediately
     summary = get_cycle_summary(cycle['id'])
     remaining_balance = summary['remaining_balance']
+    card_bal = summary.get('card_balance', remaining_balance)
+    cash_bal = summary.get('cash_balance', 0.0)
     total_variable = summary['total_variable']
     discretionary_budget = summary['remaining_after_fixed'] + summary['total_credits']
 
@@ -158,17 +162,36 @@ async def record_transaction_and_respond(
         type_title = "💵 Credit / Income Logged"
         amount_str = f"+{amount:,.2f} {currency}"
 
+    method_label = "💵 Cash" if payment_method == "cash" else "💳 Card"
     balance_emoji = "🟢" if remaining_balance > (summary['salary'] * 0.25) else ("🟡" if remaining_balance > 0 else "🔴")
+
+    budget_alert_line = ""
+    if trans_type == "expense":
+        for alert in summary.get("budget_alerts", []):
+            if alert["category"] == category:
+                if alert["status"] == "over":
+                    budget_alert_line = (
+                        f"\n🚨 *Budget Alert:* `{category}` exceeded its {alert['limit']:,.0f} {currency} cap "
+                        f"({alert['spent']:,.0f} / {alert['limit']:,.0f} — {alert['percentage']:.0f}%!)"
+                    )
+                elif alert["status"] == "warning":
+                    budget_alert_line = (
+                        f"\n⚠️ *Budget Warning:* `{category}` reached {alert['percentage']:.0f}% of its "
+                        f"{alert['limit']:,.0f} {currency} cap"
+                    )
+                break
 
     msg = (
         f"✅ *{type_title}*\n"
-        f"💰 Amount: *{amount_str}*\n"
+        f"💰 Amount: *{amount_str}* ({method_label})\n"
         f"📝 Note: _{note}_\n"
         f"📁 Category: *{category}*\n"
         f"━━━━━━━━━━━━━━━━━━━━━━\n"
         f"{balance_emoji} *Remaining Balance: {remaining_balance:,.2f} {currency}*\n"
+        f"💳 Card: `{card_bal:,.2f} {currency}` | 💵 Cash: `{cash_bal:,.2f} {currency}`\n"
         f"📊 Spent this cycle: {total_variable:,.2f} {currency} ({pct_spent:.1f}%)\n"
         f"⏳ Cycle: {days_remaining} day(s) left until next salary"
+        f"{budget_alert_line}"
     )
 
     if update.callback_query:
@@ -189,18 +212,61 @@ async def handle_quick_message(update: Update, context: ContextTypes.DEFAULT_TYP
     text = update.message.text.strip()
     user = update.effective_user
 
-    parsed = parse_quick_text(text)
+    # Quick IOU format: "lent Ahmed 500 cash dinner" or "borrowed Omar 300 card"
+    m_iou = re.match(r'^(lent|borrowed)\s+([A-Za-z0-9_\u0600-\u06FF]+)\s+([\d,.]+)\s*(.*)$', text, re.IGNORECASE)
+    if m_iou:
+        from handlers.extras import record_iou_and_reply
+        direction = m_iou.group(1).lower()
+        person = m_iou.group(2)
+        try:
+            amt = float(m_iou.group(3).replace(',', ''))
+            if amt > 0:
+                rest = m_iou.group(4).strip()
+                method = "cash"
+                if re.search(r'(?i)\b(card|visa|bank)\b', rest):
+                    method = "card"
+                    rest = re.sub(r'(?i)\b(card|visa|bank)\b', '', rest).strip()
+                elif re.search(r'(?i)\b(cash|كاش)\b', rest):
+                    method = "cash"
+                    rest = re.sub(r'(?i)\b(cash|كاش)\b', '', rest).strip()
+                await record_iou_and_reply(update, user.id, direction, person, amt, method=method, note=rest)
+                return
+        except ValueError:
+            pass
+
+    parsed = parse_quick_text_with_method(text)
     if parsed:
-        trans_type, amount, category, note = parsed
-        await record_transaction_and_respond(update, user.id, trans_type, amount, category, note)
+        trans_type, amount, category, note, method = parsed
+        if trans_type == 'transfer_c2cash':
+            settings = get_or_create_user_settings(user.id)
+            currency = settings.get("currency", "EGP")
+            shift_dir = settings.get("weekend_shift", WEEKEND_SHIFT)
+            cycle_day = settings.get("cycle_day", CYCLE_DAY)
+            s_d, e_d, m_k = get_active_cycle(shift_direction=shift_dir, cycle_day=cycle_day)
+            cycle = get_or_create_cycle(user.id, m_k, s_d.isoformat(), e_d.isoformat())
+            add_wallet_transfer(cycle['id'], user.id, 'card', 'cash', amount, note)
+            summary = get_cycle_summary(cycle['id'])
+            await update.message.reply_text(
+                f"🔄 *ATM Cash Withdrawal Recorded!*\n"
+                f"💳 Card → 💵 Cash: *{amount:,.2f} {currency}*\n"
+                f"━━━━━━━━━━━━━━━━━━━━━━\n"
+                f"💳 Card Balance: `{summary['card_balance']:,.2f} {currency}`\n"
+                f"💵 Cash Balance: `{summary['cash_balance']:,.2f} {currency}`\n"
+                f"💰 Total Remaining: *{summary['remaining_balance']:,.2f} {currency}*",
+                reply_markup=get_main_menu_keyboard(),
+                parse_mode="Markdown"
+            )
+            return
+        await record_transaction_and_respond(update, user.id, trans_type, amount, category, note, payment_method=method)
     else:
         # Not a recognized transaction format, prompt with a friendly reminder
         await update.message.reply_text(
             "💡 *Quick Entry Tip:*\n"
             "To log an expense, simply send:\n"
-            "• `50 coffee`\n"
-            "• `-120 groceries`\n"
-            "• `+500 bonus`\n\n"
+            "• `50 coffee` (defaults to 💳 Card)\n"
+            "• `50 cash coffee` (from 💵 Cash)\n"
+            "• `atm 2000` (move 2000 from Card to Cash)\n"
+            "• `+500 bonus` (adds credit)\n\n"
             "Or use the buttons in the menu below!",
             reply_markup=get_main_menu_keyboard(),
             parse_mode="Markdown"
@@ -243,8 +309,9 @@ async def check_balance_command(update: Update, context: ContextTypes.DEFAULT_TY
     settings = get_or_create_user_settings(user.id)
     currency = settings.get("currency", "EGP")
     shift_dir = settings.get("weekend_shift", WEEKEND_SHIFT)
+    cycle_day = settings.get("cycle_day", CYCLE_DAY)
 
-    start_date, end_date, month_key = get_active_cycle(shift_direction=shift_dir)
+    start_date, end_date, month_key = get_active_cycle(shift_direction=shift_dir, cycle_day=cycle_day)
     cycle = get_or_create_cycle(user.id, month_key, start_date.isoformat(), end_date.isoformat())
     summary = get_cycle_summary(cycle['id'])
 
@@ -265,6 +332,7 @@ async def check_balance_command(update: Update, context: ContextTypes.DEFAULT_TY
         f"🛒 Variable Spent: *{summary['total_variable']:,.2f} {currency}*\n"
         f"━━━━━━━━━━━━━━━━━━━━━━\n"
         f"✨ *Remaining Balance:* *{bal:,.2f} {currency}*\n"
+        f"💳 Card: `{summary.get('card_balance', bal):,.2f} {currency}` | 💵 Cash: `{summary.get('cash_balance', 0.0):,.2f} {currency}`\n"
         f"📌 Status: *{status_icon}*\n\n"
         f"⏳ *Cycle Progress:*\n"
         f"• Day {days_passed} of {total_days} ({days_remaining} days left)\n"
@@ -292,7 +360,8 @@ async def handle_undo_callback(update: Update, context: ContextTypes.DEFAULT_TYP
             settings = get_or_create_user_settings(user.id)
             currency = settings.get("currency", "EGP")
             shift_dir = settings.get("weekend_shift", WEEKEND_SHIFT)
-            start_date, end_date, month_key = get_active_cycle(shift_direction=shift_dir)
+            cycle_day = settings.get("cycle_day", CYCLE_DAY)
+            start_date, end_date, month_key = get_active_cycle(shift_direction=shift_dir, cycle_day=cycle_day)
             cycle = get_or_create_cycle(user.id, month_key, start_date.isoformat(), end_date.isoformat())
             summary = get_cycle_summary(cycle['id'])
 
@@ -305,7 +374,7 @@ async def handle_undo_callback(update: Update, context: ContextTypes.DEFAULT_TYP
             await query.edit_message_text("⚠️ Transaction could not be found or was already deleted.")
 
 # --- Interactive Guided Add Expense/Credit Flow ---
-AMOUNT_STATE, NOTE_STATE, CATEGORY_STATE = range(3)
+AMOUNT_STATE, NOTE_STATE, CATEGORY_STATE, METHOD_STATE = range(4)
 
 async def start_add_expense_flow(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Triggered by clicking '💸 Add Expense' button."""
@@ -356,10 +425,14 @@ async def flow_note_received(update: Update, context: ContextTypes.DEFAULT_TYPE)
     flow_type = context.user_data.get('flow_type', 'expense')
 
     if flow_type == 'credit':
-        user = update.effective_user
-        amount = context.user_data['flow_amount']
-        await record_transaction_and_respond(update, user.id, 'credit', amount, "Income / Credit", note)
-        return ConversationHandler.END
+        kb = InlineKeyboardMarkup([
+            [
+                InlineKeyboardButton("💳 Card / Bank", callback_data="pm_card"),
+                InlineKeyboardButton("💵 Cash Money", callback_data="pm_cash"),
+            ]
+        ])
+        await update.message.reply_text("💳 Where did you receive this credit?", reply_markup=kb)
+        return METHOD_STATE
     else:
         # Prompt for category selection
         auto_cat = detect_category(note)
@@ -382,12 +455,29 @@ async def flow_category_selected(update: Update, context: ContextTypes.DEFAULT_T
         return ConversationHandler.END
 
     cat_name = data.replace("cat_expense_", "")
+    context.user_data['flow_category'] = cat_name
+    kb = InlineKeyboardMarkup([
+        [
+            InlineKeyboardButton("💳 Card / Bank", callback_data="pm_card"),
+            InlineKeyboardButton("💵 Cash Money", callback_data="pm_cash"),
+        ]
+    ])
+    await query.edit_message_text(f"📁 Category: *{cat_name}*\n\n💳 Did you pay by Card or Cash?", reply_markup=kb, parse_mode="Markdown")
+    return METHOD_STATE
+
+async def flow_method_selected(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Handles Card vs Cash selection and records transaction."""
+    query = update.callback_query
+    await query.answer()
+    method = "cash" if query.data == "pm_cash" else "card"
     user = update.effective_user
+    flow_type = context.user_data.get('flow_type', 'expense')
     amount = context.user_data['flow_amount']
     note = context.user_data['flow_note']
+    cat_name = "Income / Credit" if flow_type == "credit" else context.user_data.get('flow_category', 'Other')
 
     await query.delete_message()
-    await record_transaction_and_respond(update, user.id, 'expense', amount, cat_name, note)
+    await record_transaction_and_respond(update, user.id, flow_type, amount, cat_name, note, payment_method=method)
     return ConversationHandler.END
 
 async def flow_cancel(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -403,7 +493,8 @@ def get_transaction_flow_handler() -> ConversationHandler:
         states={
             AMOUNT_STATE: [MessageHandler(filters.TEXT & ~filters.COMMAND, flow_amount_received)],
             NOTE_STATE: [MessageHandler(filters.TEXT & ~filters.COMMAND, flow_note_received)],
-            CATEGORY_STATE: [CallbackQueryHandler(flow_category_selected, pattern="^cat_expense_|^cancel_action$")]
+            CATEGORY_STATE: [CallbackQueryHandler(flow_category_selected, pattern="^cat_expense_|^cancel_action$")],
+            METHOD_STATE: [CallbackQueryHandler(flow_method_selected, pattern="^pm_(card|cash)$")],
         },
         fallbacks=[CommandHandler("cancel", flow_cancel)],
         allow_reentry=True,

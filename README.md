@@ -1,58 +1,155 @@
-# 💼 Automated Salary & Expense Tracker Telegram Bot
+---
+title: Salary Tracker
+emoji: 💼
+colorFrom: indigo
+colorTo: green
+sdk: docker
+app_port: 7860
+pinned: false
+---
 
-A modern, fast, personal finance assistant for Telegram designed around monthly salary cycles with automated weekend adjustments, instant remaining balance recalculations, and visual analytics.
+# 💼 Salary & Expense Tracker (Web App + PWA + Telegram Bot)
+
+A full-stack personal finance assistant designed around **monthly salary cycles** (Day 5 adjusted for Friday/Saturday weekends), combining a **mobile-first Web App / installable Phone PWA** and a **24/7 Telegram Bot + Mini App** synced to the same database (PostgreSQL on Neon/cloud or local SQLite).
 
 ---
 
 ## 🌟 Key Features
 
-* **Smart Salary Cycle (Day 5 Rule)**:
-  * Automatically calculates your monthly cycle starting on the 5th.
-  * If Day 5 falls on a Friday or Saturday (Weekend), it shifts to **Sunday** (the next business day).
-* **Automated Cycle Start Setup**:
-  * On cycle day, prompts for salary and itemized fixed expenses (Rent, Bills, Savings).
-  * 1-Click "Copy Last Month's Fixed Expenses" feature.
-  * Calculates your exact discretionary spending budget (`Salary - Fixed Expenses`).
-* **Ultra-Fast Daily Tracking**:
-  * Just text naturally in Telegram:
-    * `50 coffee` ➔ Logs 50 expense (*🍔 Food & Groceries*)
-    * `-120 groceries` ➔ Logs 120 expense
-    * `+500 bonus` ➔ Logs 500 income/credit
-* **Instant Balance Recalculation**:
-  * Every entry immediately shows:
-    * Current Remaining Balance
-    * % of budget spent
-    * Days left & safe daily spending allowance
-    * `[❌ Undo]` button to delete typos with one tap.
-* **Monthly Dashboard & Savings Tips**:
-  * Visual Donut and Flow charts generated and sent directly to Telegram using Matplotlib.
-  * Highlights your **#1 Highest Category** with tailored tips to cut spending.
-* **Detailed Statement & CSV Export**:
-  * Paginated statement ledger and 1-click CSV download.
+1. **Smart Business-Day Salary Cycle (Day 5 Rule)**
+   - Cycle starts on Day 5 of every month (customizable from Day 1–28).
+   - If Day 5 falls on **Friday or Saturday**, it automatically shifts to the next business day (**Sunday**) or preceding business day (**Thursday**) based on your preference.
+
+2. **Cycle Setup, Fixed Expenses & Fixed Monthly Saving**
+   - Enter your monthly salary, **Fixed Monthly Saving**, and itemized **Fixed Expenses** (`Rent`, `Gamyaa`, `Settlement`, `Internet`, etc.).
+   - **1-Tap Copy Previous Month**: Carries over your fixed expenses and fixed saving into the new cycle automatically.
+   - Prevents duplicate counting if you have a `"Saving"` row in Fixed Expenses alongside `Fixed Monthly Saving`.
+
+3. **💳 Card vs. 💵 Cash Wallets + 🔄 ATM Transfers**
+   - Track whether every expense or credit happened on **Card / Bank** or **Cash Money**.
+   - Use **🔄 ATM** (`atm 2000` in Telegram) to move money between Card and Cash without counting transfers as spending.
+
+4. **🏦 Cumulative Savings Vault**
+   - Automatically accumulates your **Fixed Monthly Saving** across every month.
+   - **Optional Remaining Balance Sweep**: Optionally move leftover monthly balances from past or current months into your vault, make manual deposits/withdrawals, and track a **🎯 Savings Goal** progress bar.
+
+5. **🎯 Category Budget Caps & Warning Alerts**
+   - Set monthly spending limits per category (`Food & Groceries`, `Shopping`, etc.).
+   - Instant alerts when a category reaches **80% (`⚠️`)** or exceeds **100% (`🚨`)**.
+
+6. **📆 Installments & Countdown Tracker**
+   - Add recurring installments (e.g., `Phone ValU 1500/mo for 12 months`, starting at any month `#`).
+   - Tracks remaining months (`Month 3 of 12 · 9 left`), deducts from each active cycle, and automatically stops once paid off.
+
+7. **🤝 Money Lent & Borrowed (IOU Tracker)**
+   - Track money you lent (`📤`) or borrowed (`📥`) via Card or Cash, with **1-tap `✅ Settled`**.
+   - Reflected accurately in your Card/Cash balances, `Total Spent` / `Credits`, and Dashboard without skewing expense categories.
+
+8. **🤖 AI Financial Summary & 📷 Receipt / 🎤 Voice Scanning**
+   - **AI Summary**: Generates personalized cashflow pace, burn rate, top spending leak, month-over-month comparison, and actionable savings steps (powered by **Google Gemini** or **OpenAI** if configured, with a **built-in Smart Analyzer** fallback requiring zero API keys).
+   - **Receipt & Voice Logging**: Snap/upload a receipt photo (`📷 Scan` in Web App or send a photo/voice note in Telegram) to auto-extract amount, merchant note, category, and Card/Cash via Gemini.
+
+9. **📊 Interactive Dashboards, 6-Month Trends & Statements**
+   - **Expense Breakdown**: Switch between **All** (including Fixed Bills, Installments, & Lent IOUs) and **Daily** spending in the Donut Chart & progress bars.
+   - **📈 6-Month Trend Chart**: Compare Salary, Total Spent, and Total Saved across cycles.
+   - **📜 Detailed Statement & 📥 CSV Export**: Filter by Expense, Credit, Card, Cash, or ATM transfers, and export any cycle to CSV.
 
 ---
 
-## 🚀 1-Click Cloud Deployment (24/7 Online)
+## 🚀 Quick Setup
 
-### Option 1: Render.com
-1. Fork or push this repository to GitHub.
-2. Go to [render.com](https://render.com) and create a **Web Service** or **Background Worker**.
-3. Select your repository.
-4. Add Environment Variables:
-   * `TELEGRAM_BOT_TOKEN`: Your token from `@BotFather`
-   * `DEFAULT_CURRENCY`: `EGP` (or USD, SAR, AED, EUR)
-   * `CYCLE_DAY`: `5`
-   * `WEEKEND_SHIFT`: `next`
-5. Click **Deploy**!
+### Web App / Phone PWA (Vercel + Neon PostgreSQL — 100% Free)
+See [HOSTING_GUIDE.md](HOSTING_GUIDE.md) for the full 2-minute Vercel + Neon setup.
 
-### Option 2: Altare (`altare.gg`) / Pterodactyl
-1. Create a free **Python** server slot on Altare.
-2. In the **File Manager**, upload these files (or clone from Git in the Startup tab).
-3. Create a `.env` file with your `TELEGRAM_BOT_TOKEN`.
-4. Click **Start**! The bot will auto-install dependencies and initialize its database.
+### Local Run (Web App or Telegram Bot)
+1. Copy `.env.example` to `.env` and fill in your values:
+   ```env
+   PORT=8080
+   WEB_APP_SECRET=change-this-to-a-long-random-secret
+   DATABASE_URL=                  # Optional PostgreSQL URL; leave empty for local SQLite
+   DEFAULT_CURRENCY=EGP
+   CYCLE_DAY=5
+   WEEKEND_SHIFT=next
+   NOTIFICATION_HOUR=9
+   NOTIFICATION_MINUTE=0
+
+   # Optional: Telegram Bot & Gemini AI
+   TELEGRAM_BOT_TOKEN=
+   ALLOWED_USER_ID=
+   WEB_APP_URL=
+   GEMINI_API_KEY=
+   ```
+2. Install dependencies:
+   - Web App only: `pip install -r requirements.txt`
+   - Web App + Telegram Bot: `pip install -r requirements-bot.txt`
+3. Start:
+   - Web App only: `python web_app.py` (or `run_app.bat`)
+   - Telegram Bot + embedded Web App: `python bot.py` (or `run_bot.bat`)
 
 ---
 
-## 🔒 Privacy & Architecture
-* SQLite database file is generated automatically on first run (`salary_tracker.db`).
-* Multi-user isolated architecture: all cycles, fixed expenses, and transactions are keyed by Telegram `user_id`.
+## ⌨️ Telegram Bot Quick Inputs & Commands
+
+| Input / Command | Action |
+| :--- | :--- |
+| `50 coffee` | Log 50 expense on 💳 Card (auto-categorized) |
+| `50 cash coffee` | Log 50 expense from 💵 Cash |
+| `atm 2000` | Transfer 2,000 from 💳 Card → 💵 Cash |
+| `+500 bonus` | Log 500 credit / income |
+| `lent Ahmed 500 cash` | Log IOU (lent 500 cash to Ahmed) |
+| 📷 Photo / 🎤 Voice | AI scans receipt or voice note and logs it |
+| `/balance` | View Remaining, Card, and Cash balances |
+| `/dashboard` | View full cycle dashboard & breakdown |
+| `/trend` | Send 6-month Salary vs. Spent vs. Saved chart |
+| `/savings` | Open Cumulative Savings Vault |
+| `/budgets` / `/budget Food 3000` | View or set monthly category spending caps |
+| `/installments` / `/installment Phone 1500 12` | View or add monthly installments |
+| `/ious` / `/lent` / `/borrowed` | Manage lent & borrowed money |
+| `/aisummary` | Generate AI financial summary & savings plan |
+| `/statement` | View paginated transaction statement |
+| `/export` | Download current cycle CSV file |
+| `/newcycle` | Configure monthly salary, fixed saving & bills |
+| `/app` / `/pin 1234` | Open Web App / set browser PIN |
+| `/settings` | Change currency, cycle day, weekend shift, alerts |
+
+---
+
+## 📁 Project Architecture
+
+```
+salary_tracker_bot/
+├── api/index.py             # Vercel serverless HTTP entrypoint
+├── handlers/
+│   ├── start.py             # /start, /help, /app, /pin & authorization
+│   ├── cycle_setup.py       # Salary, fixed monthly saving & fixed expenses setup
+│   ├── transactions.py      # Quick text parser, Card/Cash/ATM, budget alerts, undo
+│   ├── dashboard.py         # Monthly dashboard, 6-month trend & AI summary
+│   ├── savings.py           # Cumulative savings vault & goal tracking
+│   ├── extras.py            # Receipt/voice AI, budgets, installments & IOUs
+│   ├── statement.py         # Paginated ledger & CSV export
+│   └── settings.py          # Currency, cycle day, weekend shift & alert time
+├── static/
+│   ├── index.html           # Mobile-first Web App / PWA / Telegram Mini App UI
+│   ├── manifest.json        # PWA manifest
+│   ├── sw.js                # Service worker
+│   └── icon.svg             # App icon
+├── ai_summary.py            # AI Summary engine (Gemini / OpenAI + Smart Analyzer)
+├── ai_media.py              # Gemini multimodal receipt photo & voice parser
+├── categories.py            # Expense categories & keyword auto-detection
+├── charts.py                # Matplotlib donut, flow & multi-month trend charts
+├── config.py                # Environment configuration loader
+├── cycle_manager.py         # Business-day cycle math (Day 5 + Fri/Sat shift)
+├── database.py              # PostgreSQL & SQLite unified data layer
+├── keyboards.py             # Telegram reply & inline keyboards
+├── scheduler.py             # Automated cycle-start & end-of-cycle alerts
+├── web_app.py               # Embedded HTTP server & REST API
+├── bot.py                   # Telegram bot entrypoint
+├── test_tracker.py          # Automated unit & API test suite
+├── requirements.txt         # Web/Vercel dependencies
+├── requirements-bot.txt     # Full Telegram bot + chart dependencies
+├── vercel.json              # Vercel deployment configuration
+├── render.yaml              # Render deployment blueprint
+├── railway.json             # Railway deployment configuration
+├── Dockerfile               # Docker / Hugging Face Spaces container
+└── HOSTING_GUIDE.md         # Free Vercel + Neon cloud hosting guide
+```
