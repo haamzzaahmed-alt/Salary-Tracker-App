@@ -25,15 +25,14 @@ WEB_APP_URL = (os.getenv("WEB_APP_URL", "") or os.getenv("RENDER_EXTERNAL_URL", 
 WEB_APP_SECRET = os.getenv("WEB_APP_SECRET", "").strip()
 
 # Financial & Cycle Defaults
-DEFAULT_CURRENCY = os.getenv("DEFAULT_CURRENCY", "EGP")
-CYCLE_DAY = int(os.getenv("CYCLE_DAY", "5"))
+DEFAULT_CURRENCY = os.getenv("DEFAULT_CURRENCY", "USD")
+CYCLE_DAY = int(os.getenv("CYCLE_DAY", "1"))
 
-# Weekend settings: Friday = 4, Saturday = 5 (Standard in Egypt and Gulf region)
-# If 5th falls on Friday or Saturday:
-# 'previous' -> shift back to Thursday (e.g. 5th Fri -> 4th Thu, 5th Sat -> 3rd Thu)
-# 'next' -> shift forward to Sunday (e.g. 5th Fri -> 7th Sun, 5th Sat -> 6th Sun)
-WEEKEND_DAYS = [4, 5]  # Friday (4), Saturday (5)
-WEEKEND_SHIFT = os.getenv("WEEKEND_SHIFT", "next").lower()
+# Weekend adjustment settings:
+# WEEKEND_RULE: 'none' (exact calendar date), 'sat_sun' (Saturday & Sunday), 'fri_sat' (Friday & Saturday)
+# WEEKEND_SHIFT: 'none' (no shift), 'previous' (preceding business day), 'next' (following business day)
+WEEKEND_RULE = os.getenv("WEEKEND_RULE", "sat_sun").lower()
+WEEKEND_SHIFT = os.getenv("WEEKEND_SHIFT", "none").lower()
 
 # Daily notification check hour (24-hour format, e.g. 9 for 09:00 AM)
 NOTIFICATION_HOUR = int(os.getenv("NOTIFICATION_HOUR", "9"))

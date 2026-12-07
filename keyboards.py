@@ -100,13 +100,13 @@ def get_settings_inline_keyboard() -> InlineKeyboardMarkup:
     """Settings menu inline buttons."""
     return InlineKeyboardMarkup([
         [
-            InlineKeyboardButton("💱 Currency (EGP / USD / SAR / AED...)", callback_data="set_currency")
+            InlineKeyboardButton("💱 Currency (USD / EUR / GBP / EGP...)", callback_data="set_currency")
         ],
         [
-            InlineKeyboardButton("📆 Salary Cycle Day (Default: 5)", callback_data="set_cycle_day")
+            InlineKeyboardButton("📆 Salary Cycle Start Day (1–28)", callback_data="set_cycle_day")
         ],
         [
-            InlineKeyboardButton("📅 Weekend Shift Rule", callback_data="set_shift_rule")
+            InlineKeyboardButton("📅 Weekend Days & Shift Rule", callback_data="set_shift_rule")
         ],
         [
             InlineKeyboardButton("⏰ Notification Reminder Hour", callback_data="set_notify_hour")

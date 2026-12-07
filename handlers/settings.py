@@ -6,24 +6,36 @@ from keyboards import get_main_menu_keyboard, get_settings_inline_keyboard
 
 logger = logging.getLogger(__name__)
 
-CURRENCY_INPUT = 1
+CURRENCY_INPUT, CYCLE_DAY_INPUT = 1, 2
 
-COMMON_CURRENCIES = ["EGP", "USD", "SAR", "AED", "EUR", "KWD", "QAR"]
+COMMON_CURRENCIES = ["USD", "EUR", "GBP", "CAD", "AUD", "EGP", "SAR", "AED"]
+
+def describe_weekend_rule(weekend_rule: str, weekend_shift: str) -> str:
+    rule = (weekend_rule or "sat_sun").lower()
+    shift = (weekend_shift or "none").lower()
+    if shift == "none" or rule == "none":
+        return "Exact Date (No Weekend Shift)"
+    wk = "Sat/Sun" if rule == "sat_sun" else "Fri/Sat"
+    direction = "Previous Business Day" if shift == "previous" else "Following Business Day"
+    return f"{direction} (if {wk})"
 
 async def show_settings_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Displays settings overview."""
     user = update.effective_user
     settings = get_or_create_user_settings(user.id)
 
-    shift_desc = "Thursday (Preceding Business Day)" if settings['weekend_shift'] == 'previous' else "Sunday (Following Business Day)"
+    shift_desc = describe_weekend_rule(
+        settings.get("weekend_rule", "sat_sun"),
+        settings.get("weekend_shift", "none"),
+    )
     notif_time = f"{settings['notification_hour']:02d}:{settings['notification_minute']:02d}"
 
     text = (
         f"⚙️ *SETTINGS & CONFIGURATION*\n"
         f"━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
         f"💱 *Currency:* `{settings['currency']}`\n"
-        f"📆 *Salary Cycle Day:* Day {settings['cycle_day']} of every month\n"
-        f"🔄 *Weekend Adjustment (Fri/Sat):* `{shift_desc}`\n"
+        f"📆 *Salary Cycle Start Day:* Day {settings['cycle_day']} of every month\n"
+        f"🔄 *Weekend Rule:* `{shift_desc}`\n"
         f"⏰ *Cycle Day Notification Time:* `{notif_time}`\n\n"
         f"Choose an option below to update:"
     )
@@ -86,37 +98,57 @@ async def handle_settings_callbacks(update: Update, context: ContextTypes.DEFAUL
                 row = []
         if row:
             buttons.append(row)
+        buttons.append([InlineKeyboardButton("✍️ Custom Day (1–28)", callback_data="cday_set_custom")])
         buttons.append([InlineKeyboardButton("🔙 Back", callback_data="back_to_settings")])
 
         await query.edit_message_text(
-            "📆 *Select your monthly Salary Cycle Day:*",
+            "📆 *Select your monthly Salary Cycle Start Day (1–28):*",
             reply_markup=InlineKeyboardMarkup(buttons),
             parse_mode="Markdown"
         )
 
+    elif data == "cday_set_custom":
+        await query.edit_message_text("✍️ Please send your salary start day as a number from `1` to `28` (e.g. `1`, `7`, `15`):", parse_mode="Markdown")
+        return CYCLE_DAY_INPUT
+
     elif data.startswith("cday_set_"):
-        d = int(data.replace("cday_set_", ""))
+        d = max(1, min(28, int(data.replace("cday_set_", ""))))
         update_user_setting(user.id, "cycle_day", d)
-        await query.edit_message_text(f"✅ Salary Cycle Day updated to *Day {d}*!", parse_mode="Markdown")
+        await query.edit_message_text(f"✅ Salary Cycle Start Day updated to *Day {d}*!", parse_mode="Markdown")
         await show_settings_menu(update, context)
 
     elif data == "set_shift_rule":
+        settings = get_or_create_user_settings(user.id)
+        cur_rule = settings.get("weekend_rule", "sat_sun")
+        cur_shift = settings.get("weekend_shift", "none")
         buttons = [
-            [InlineKeyboardButton("⬅️ Preceding Thursday (Recommended)", callback_data="shift_to_previous")],
-            [InlineKeyboardButton("➡️ Following Sunday", callback_data="shift_to_next")],
+            [
+                InlineKeyboardButton(f"{'✅ ' if cur_rule == 'sat_sun' else ''}Sat & Sun Weekend", callback_data="wrule_sat_sun"),
+                InlineKeyboardButton(f"{'✅ ' if cur_rule == 'fri_sat' else ''}Fri & Sat Weekend", callback_data="wrule_fri_sat"),
+            ],
+            [InlineKeyboardButton(f"{'✅ ' if cur_shift == 'none' else ''}📆 Exact Calendar Date (No Shift)", callback_data="shift_to_none")],
+            [InlineKeyboardButton(f"{'✅ ' if cur_shift == 'previous' else ''}⬅️ Previous Business Day", callback_data="shift_to_previous")],
+            [InlineKeyboardButton(f"{'✅ ' if cur_shift == 'next' else ''}➡️ Following Business Day", callback_data="shift_to_next")],
             [InlineKeyboardButton("🔙 Back", callback_data="back_to_settings")]
         ]
         await query.edit_message_text(
-            "📅 *Weekend Shift Preference*\n\n"
-            "If Day 5 falls on a Friday or Saturday (Weekend):\n"
-            "• *Preceding Thursday:* Salaries are usually disbursed early before the weekend begins.\n"
-            "• *Following Sunday:* Disbursed the next business day after the weekend.",
+            "📅 *Weekend & Salary Date Shift Rule*\n\n"
+            "Choose your region's weekend days and how your payday adjusts when it falls on a weekend:\n"
+            "• *Exact Calendar Date:* Always starts on the exact day (e.g. Day 1).\n"
+            "• *Previous Business Day:* Shifts earlier before the weekend.\n"
+            "• *Following Business Day:* Shifts forward after the weekend.",
             reply_markup=InlineKeyboardMarkup(buttons),
             parse_mode="Markdown"
         )
 
-    elif data in ["shift_to_previous", "shift_to_next"]:
-        val = "previous" if data == "shift_to_previous" else "next"
+    elif data in ["wrule_sat_sun", "wrule_fri_sat", "wrule_none"]:
+        val = data.replace("wrule_", "")
+        update_user_setting(user.id, "weekend_rule", val)
+        await query.edit_message_text("✅ Weekend calendar updated!", parse_mode="Markdown")
+        await show_settings_menu(update, context)
+
+    elif data in ["shift_to_none", "shift_to_previous", "shift_to_next"]:
+        val = data.replace("shift_to_", "")
         update_user_setting(user.id, "weekend_shift", val)
         await query.edit_message_text("✅ Weekend shift rule updated!", parse_mode="Markdown")
         await show_settings_menu(update, context)
@@ -152,6 +184,23 @@ async def handle_settings_callbacks(update: Update, context: ContextTypes.DEFAUL
     elif data == "back_to_menu":
         await query.message.reply_text("Main Menu:", reply_markup=get_main_menu_keyboard())
 
+    return ConversationHandler.END
+
+async def custom_cycle_day_input(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Processes custom cycle start day (1-28)."""
+    user = update.effective_user
+    raw = update.message.text.strip()
+    try:
+        day = int(raw)
+        if not 1 <= day <= 28:
+            raise ValueError
+    except ValueError:
+        await update.message.reply_text("⚠️ Please enter a whole number between `1` and `28`:", parse_mode="Markdown")
+        return CYCLE_DAY_INPUT
+
+    update_user_setting(user.id, "cycle_day", day)
+    await update.message.reply_text(f"✅ Salary Cycle Start Day updated to *Day {day}*!", parse_mode="Markdown")
+    await show_settings_menu(update, context)
     return ConversationHandler.END
 
 async def custom_currency_input(update: Update, context: ContextTypes.DEFAULT_TYPE):

@@ -3,7 +3,7 @@ import re
 from typing import Tuple, Optional
 from telegram import Update, InlineKeyboardMarkup, InlineKeyboardButton
 from telegram.ext import ContextTypes, ConversationHandler, CommandHandler, MessageHandler, CallbackQueryHandler, filters
-from config import WEEKEND_SHIFT, CYCLE_DAY
+from config import DEFAULT_CURRENCY, WEEKEND_RULE, WEEKEND_SHIFT, CYCLE_DAY
 from cycle_manager import get_active_cycle, get_cycle_progress, format_date_human
 from database import (
     get_or_create_user_settings,
@@ -131,11 +131,12 @@ async def record_transaction_and_respond(
 ):
     """Saves transaction, recalculates balance immediately, and sends confirmation."""
     settings = get_or_create_user_settings(user_id)
-    currency = settings.get("currency", "EGP")
+    currency = settings.get("currency", DEFAULT_CURRENCY)
     shift_dir = settings.get("weekend_shift", WEEKEND_SHIFT)
-    cycle_day = settings.get("cycle_day", CYCLE_DAY)
+    cycle_day = int(settings.get("cycle_day", CYCLE_DAY))
+    weekend_rule = settings.get("weekend_rule", WEEKEND_RULE)
 
-    start_date, end_date, month_key = get_active_cycle(shift_direction=shift_dir, cycle_day=cycle_day)
+    start_date, end_date, month_key = get_active_cycle(shift_direction=shift_dir, cycle_day=cycle_day, weekend_rule=weekend_rule)
     cycle = get_or_create_cycle(user_id, month_key, start_date.isoformat(), end_date.isoformat())
 
     # Add transaction to DB
@@ -239,10 +240,11 @@ async def handle_quick_message(update: Update, context: ContextTypes.DEFAULT_TYP
         trans_type, amount, category, note, method = parsed
         if trans_type == 'transfer_c2cash':
             settings = get_or_create_user_settings(user.id)
-            currency = settings.get("currency", "EGP")
+            currency = settings.get("currency", DEFAULT_CURRENCY)
             shift_dir = settings.get("weekend_shift", WEEKEND_SHIFT)
-            cycle_day = settings.get("cycle_day", CYCLE_DAY)
-            s_d, e_d, m_k = get_active_cycle(shift_direction=shift_dir, cycle_day=cycle_day)
+            cycle_day = int(settings.get("cycle_day", CYCLE_DAY))
+            weekend_rule = settings.get("weekend_rule", WEEKEND_RULE)
+            s_d, e_d, m_k = get_active_cycle(shift_direction=shift_dir, cycle_day=cycle_day, weekend_rule=weekend_rule)
             cycle = get_or_create_cycle(user.id, m_k, s_d.isoformat(), e_d.isoformat())
             add_wallet_transfer(cycle['id'], user.id, 'card', 'cash', amount, note)
             summary = get_cycle_summary(cycle['id'])
@@ -307,11 +309,12 @@ async def check_balance_command(update: Update, context: ContextTypes.DEFAULT_TY
     """Displays current remaining balance and budget status."""
     user = update.effective_user
     settings = get_or_create_user_settings(user.id)
-    currency = settings.get("currency", "EGP")
+    currency = settings.get("currency", DEFAULT_CURRENCY)
     shift_dir = settings.get("weekend_shift", WEEKEND_SHIFT)
-    cycle_day = settings.get("cycle_day", CYCLE_DAY)
+    cycle_day = int(settings.get("cycle_day", CYCLE_DAY))
+    weekend_rule = settings.get("weekend_rule", WEEKEND_RULE)
 
-    start_date, end_date, month_key = get_active_cycle(shift_direction=shift_dir, cycle_day=cycle_day)
+    start_date, end_date, month_key = get_active_cycle(shift_direction=shift_dir, cycle_day=cycle_day, weekend_rule=weekend_rule)
     cycle = get_or_create_cycle(user.id, month_key, start_date.isoformat(), end_date.isoformat())
     summary = get_cycle_summary(cycle['id'])
 
@@ -358,10 +361,11 @@ async def handle_undo_callback(update: Update, context: ContextTypes.DEFAULT_TYP
         deleted = delete_transaction(tx_id, user.id)
         if deleted:
             settings = get_or_create_user_settings(user.id)
-            currency = settings.get("currency", "EGP")
+            currency = settings.get("currency", DEFAULT_CURRENCY)
             shift_dir = settings.get("weekend_shift", WEEKEND_SHIFT)
-            cycle_day = settings.get("cycle_day", CYCLE_DAY)
-            start_date, end_date, month_key = get_active_cycle(shift_direction=shift_dir, cycle_day=cycle_day)
+            cycle_day = int(settings.get("cycle_day", CYCLE_DAY))
+            weekend_rule = settings.get("weekend_rule", WEEKEND_RULE)
+            start_date, end_date, month_key = get_active_cycle(shift_direction=shift_dir, cycle_day=cycle_day, weekend_rule=weekend_rule)
             cycle = get_or_create_cycle(user.id, month_key, start_date.isoformat(), end_date.isoformat())
             summary = get_cycle_summary(cycle['id'])
 

@@ -22,6 +22,7 @@ from config import (
     PORT,
     TELEGRAM_BOT_TOKEN,
     WEB_APP_SECRET,
+    WEEKEND_RULE,
     WEEKEND_SHIFT,
 )
 from cycle_manager import get_active_cycle, get_cycle_progress, get_month_name
@@ -63,6 +64,7 @@ from database import (
     register_web_user,
     set_category_budget,
     settle_iou,
+    update_cycle_dates,
     update_cycle_fixed_saving,
     update_cycle_salary,
     update_user_setting,
@@ -181,15 +183,16 @@ def verify_telegram_init_data(init_data: str) -> Optional[int]:
         return None
 
 
-def build_bootstrap_payload(user_id: int, requested_cycle_id: Optional[int] = None) -> Dict[str, Any]:
-    """Assemble full app state for a user (synced with Telegram bot DB)."""
+def _resolve_active_cycle(user_id: int) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """Load user settings and return (settings, active_cycle) using user's cycle_day & weekend rules."""
     settings = get_or_create_user_settings(user_id)
     shift_dir = settings.get("weekend_shift", WEEKEND_SHIFT)
     cycle_day = int(settings.get("cycle_day", CYCLE_DAY))
-
+    weekend_rule = settings.get("weekend_rule", WEEKEND_RULE)
     start_date, end_date, active_month_key = get_active_cycle(
         shift_direction=shift_dir,
         cycle_day=cycle_day,
+        weekend_rule=weekend_rule,
     )
     active_cycle = get_or_create_cycle(
         user_id,
@@ -197,6 +200,53 @@ def build_bootstrap_payload(user_id: int, requested_cycle_id: Optional[int] = No
         start_date.isoformat(),
         end_date.isoformat(),
     )
+    return settings, active_cycle
+
+
+def _apply_cycle_preferences(user_id: int, body: Dict[str, Any]) -> Tuple[bool, Optional[Dict[str, Any]]]:
+    """Update user cycle/account preferences and refresh active cycle dates if schedule changed."""
+    schedule_changed = False
+    if "currency" in body:
+        curr = str(body["currency"]).strip().upper()[:6]
+        if curr:
+            update_user_setting(user_id, "currency", curr)
+    if "weekend_rule" in body and str(body["weekend_rule"]).lower() in ("none", "sat_sun", "fri_sat"):
+        update_user_setting(user_id, "weekend_rule", str(body["weekend_rule"]).lower())
+        schedule_changed = True
+    if "weekend_shift" in body and str(body["weekend_shift"]).lower() in ("none", "previous", "next"):
+        update_user_setting(user_id, "weekend_shift", str(body["weekend_shift"]).lower())
+        schedule_changed = True
+    if "cycle_day" in body:
+        try:
+            c_day = max(1, min(28, int(body["cycle_day"])))
+            update_user_setting(user_id, "cycle_day", c_day)
+            schedule_changed = True
+        except (TypeError, ValueError):
+            pass
+    if "notification_hour" in body:
+        try:
+            nh = max(0, min(23, int(body["notification_hour"])))
+            update_user_setting(user_id, "notification_hour", nh)
+        except (TypeError, ValueError):
+            pass
+
+    if not schedule_changed:
+        return False, None
+
+    settings = get_or_create_user_settings(user_id)
+    s_d, e_d, m_k = get_active_cycle(
+        shift_direction=settings.get("weekend_shift", WEEKEND_SHIFT),
+        cycle_day=int(settings.get("cycle_day", CYCLE_DAY)),
+        weekend_rule=settings.get("weekend_rule", WEEKEND_RULE),
+    )
+    active_c = get_or_create_cycle(user_id, m_k, s_d.isoformat(), e_d.isoformat())
+    update_cycle_dates(active_c["id"], s_d.isoformat(), e_d.isoformat())
+    return True, get_cycle_by_id(active_c["id"])
+
+
+def build_bootstrap_payload(user_id: int, requested_cycle_id: Optional[int] = None) -> Dict[str, Any]:
+    """Assemble full app state for a user (synced with Telegram bot DB)."""
+    settings, active_cycle = _resolve_active_cycle(user_id)
 
     cycles = get_all_cycles(user_id)
     selected_cycle = None
@@ -246,6 +296,7 @@ def build_bootstrap_payload(user_id: int, requested_cycle_id: Optional[int] = No
         "settings": {
             "currency": settings["currency"],
             "cycle_day": int(settings["cycle_day"]),
+            "weekend_rule": settings.get("weekend_rule", WEEKEND_RULE),
             "weekend_shift": settings["weekend_shift"],
             "notification_hour": int(settings["notification_hour"]),
             "savings_goal": float(settings.get("savings_goal") or 0.0),
@@ -544,12 +595,7 @@ class SalaryAppHTTPHandler(BaseHTTPRequestHandler):
             cycle_id = body.get("cycle_id")
             cycle = get_cycle_by_id(int(cycle_id)) if cycle_id else None
             if not cycle or int(cycle["user_id"]) != int(uid):
-                settings = get_or_create_user_settings(uid)
-                s_d, e_d, m_k = get_active_cycle(
-                    shift_direction=settings["weekend_shift"],
-                    cycle_day=int(settings["cycle_day"]),
-                )
-                cycle = get_or_create_cycle(uid, m_k, s_d.isoformat(), e_d.isoformat())
+                _, cycle = _resolve_active_cycle(uid)
 
             payment_method = str(body.get("payment_method", "card")).strip().lower()
             if payment_method not in ("card", "cash"):
@@ -578,12 +624,7 @@ class SalaryAppHTTPHandler(BaseHTTPRequestHandler):
             cycle_id = body.get("cycle_id")
             cycle = get_cycle_by_id(int(cycle_id)) if cycle_id else None
             if not cycle or int(cycle["user_id"]) != int(uid):
-                settings = get_or_create_user_settings(uid)
-                s_d, e_d, m_k = get_active_cycle(
-                    shift_direction=settings["weekend_shift"],
-                    cycle_day=int(settings["cycle_day"]),
-                )
-                cycle = get_or_create_cycle(uid, m_k, s_d.isoformat(), e_d.isoformat())
+                _, cycle = _resolve_active_cycle(uid)
             tr_id = add_wallet_transfer(cycle["id"], uid, from_m, to_m, amount, note)
             payload = build_bootstrap_payload(uid, cycle["id"])
             payload["created_transfer_id"] = tr_id
@@ -599,6 +640,10 @@ class SalaryAppHTTPHandler(BaseHTTPRequestHandler):
             if not cycle or int(cycle["user_id"]) != int(uid):
                 self._send_json(HTTPStatus.NOT_FOUND, {"error": "Cycle not found"})
                 return
+
+            schedule_changed, updated_active = _apply_cycle_preferences(uid, body)
+            if schedule_changed and updated_active and float(cycle.get("salary") or 0.0) == 0.0:
+                cycle = updated_active
 
             if body.get("copy_previous"):
                 prev = get_previous_cycle(uid, cycle["id"])
@@ -646,24 +691,7 @@ class SalaryAppHTTPHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/settings":
-            if "currency" in body:
-                curr = str(body["currency"]).strip().upper()[:6]
-                if curr:
-                    update_user_setting(uid, "currency", curr)
-            if "weekend_shift" in body and body["weekend_shift"] in ("previous", "next"):
-                update_user_setting(uid, "weekend_shift", body["weekend_shift"])
-            if "cycle_day" in body:
-                try:
-                    c_day = max(1, min(28, int(body["cycle_day"])))
-                    update_user_setting(uid, "cycle_day", c_day)
-                except (TypeError, ValueError):
-                    pass
-            if "notification_hour" in body:
-                try:
-                    nh = max(0, min(23, int(body["notification_hour"])))
-                    update_user_setting(uid, "notification_hour", nh)
-                except (TypeError, ValueError):
-                    pass
+            _apply_cycle_preferences(uid, body)
             self._send_json(HTTPStatus.OK, build_bootstrap_payload(uid))
             return
 
@@ -672,11 +700,7 @@ class SalaryAppHTTPHandler(BaseHTTPRequestHandler):
             cycle_id = body.get("cycle_id")
             cycle = get_cycle_by_id(int(cycle_id)) if cycle_id else None
             if not cycle or int(cycle["user_id"]) != int(uid):
-                s_d, e_d, m_k = get_active_cycle(
-                    shift_direction=settings["weekend_shift"],
-                    cycle_day=int(settings["cycle_day"]),
-                )
-                cycle = get_or_create_cycle(uid, m_k, s_d.isoformat(), e_d.isoformat())
+                settings, cycle = _resolve_active_cycle(uid)
             result = generate_ai_summary(uid, cycle["id"], settings["currency"])
             self._send_json(HTTPStatus.OK, result)
             return
@@ -734,12 +758,7 @@ class SalaryAppHTTPHandler(BaseHTTPRequestHandler):
 
             if action == "collect_all":
                 include_current = bool(body.get("include_current", False))
-                settings = get_or_create_user_settings(uid)
-                s_d, e_d, m_k = get_active_cycle(
-                    shift_direction=settings["weekend_shift"],
-                    cycle_day=int(settings["cycle_day"]),
-                )
-                active_c = get_or_create_cycle(uid, m_k, s_d.isoformat(), e_d.isoformat())
+                _, active_c = _resolve_active_cycle(uid)
                 exclude_id = None if include_current else active_c["id"]
                 res = collect_all_months_savings(uid, exclude_cycle_id=exclude_id)
                 if res["collected_count"] == 0:
@@ -831,12 +850,7 @@ class SalaryAppHTTPHandler(BaseHTTPRequestHandler):
             req_cycle = body.get("cycle_id")
             cycle = get_cycle_by_id(int(req_cycle)) if req_cycle and str(req_cycle).isdigit() else None
             if not cycle or int(cycle["user_id"]) != int(uid):
-                settings = get_or_create_user_settings(uid)
-                s_d, e_d, m_k = get_active_cycle(
-                    shift_direction=settings["weekend_shift"],
-                    cycle_day=int(settings["cycle_day"]),
-                )
-                cycle = get_or_create_cycle(uid, m_k, s_d.isoformat(), e_d.isoformat())
+                _, cycle = _resolve_active_cycle(uid)
             inst_id = add_installment(
                 uid, title, monthly_amount, total_months, cycle["month_key"],
                 current_installment=current_installment, payment_method=method,
@@ -851,12 +865,7 @@ class SalaryAppHTTPHandler(BaseHTTPRequestHandler):
             req_cycle = body.get("cycle_id")
             cycle = get_cycle_by_id(int(req_cycle)) if req_cycle and str(req_cycle).isdigit() else None
             if not cycle or int(cycle["user_id"]) != int(uid):
-                settings = get_or_create_user_settings(uid)
-                s_d, e_d, m_k = get_active_cycle(
-                    shift_direction=settings["weekend_shift"],
-                    cycle_day=int(settings["cycle_day"]),
-                )
-                cycle = get_or_create_cycle(uid, m_k, s_d.isoformat(), e_d.isoformat())
+                _, cycle = _resolve_active_cycle(uid)
 
             if action == "settle":
                 iou_id = body.get("iou_id")
@@ -918,11 +927,7 @@ class SalaryAppHTTPHandler(BaseHTTPRequestHandler):
                 req_cycle = body.get("cycle_id")
                 cycle = get_cycle_by_id(int(req_cycle)) if req_cycle and str(req_cycle).isdigit() else None
                 if not cycle or int(cycle["user_id"]) != int(uid):
-                    s_d, e_d, m_k = get_active_cycle(
-                        shift_direction=settings["weekend_shift"],
-                        cycle_day=int(settings["cycle_day"]),
-                    )
-                    cycle = get_or_create_cycle(uid, m_k, s_d.isoformat(), e_d.isoformat())
+                    _, cycle = _resolve_active_cycle(uid)
                 tx_id = add_transaction(
                     cycle["id"], uid, parsed["type"], parsed["amount"],
                     parsed["category"], parsed["note"], payment_method=parsed["payment_method"],

@@ -94,21 +94,23 @@ class TestSalaryTracker(unittest.TestCase):
                     pass
 
     def test_cycle_dates_calculation(self):
-        """Verify day 5 and custom cycle_day with weekend (Fri/Sat) shift."""
-        d_may = get_cycle_start_date(2024, 5, shift_direction="previous")
-        self.assertEqual(d_may, date(2024, 5, 5))
+        """Verify customizable cycle start day with Sat/Sun, Fri/Sat, and exact-date rules."""
+        # Exact calendar date (default shift='none')
+        self.assertEqual(get_cycle_start_date(2024, 6, cycle_day=1, weekend_rule="sat_sun", shift_direction="none"), date(2024, 6, 1))
+        self.assertEqual(get_cycle_start_date(2024, 6, cycle_day=1, weekend_rule="none", shift_direction="next"), date(2024, 6, 1))
 
-        d_jul = get_cycle_start_date(2024, 7, shift_direction="previous")
-        self.assertEqual(d_jul, date(2024, 7, 4))
+        # Sat/Sun weekend rule (Saturday 2024-06-01 -> Fri 2024-05-31 or Mon 2024-06-03)
+        self.assertEqual(get_cycle_start_date(2024, 6, cycle_day=1, weekend_rule="sat_sun", shift_direction="previous"), date(2024, 5, 31))
+        self.assertEqual(get_cycle_start_date(2024, 6, cycle_day=1, weekend_rule="sat_sun", shift_direction="next"), date(2024, 6, 3))
 
-        d_oct = get_cycle_start_date(2024, 10, shift_direction="previous")
-        self.assertEqual(d_oct, date(2024, 10, 3))
-
-        d_oct_next = get_cycle_start_date(2024, 10, shift_direction="next")
-        self.assertEqual(d_oct_next, date(2024, 10, 6))
+        # Fri/Sat weekend rule (e.g., Day 5)
+        self.assertEqual(get_cycle_start_date(2024, 5, cycle_day=5, weekend_rule="fri_sat", shift_direction="previous"), date(2024, 5, 5))
+        self.assertEqual(get_cycle_start_date(2024, 7, cycle_day=5, weekend_rule="fri_sat", shift_direction="previous"), date(2024, 7, 4))
+        self.assertEqual(get_cycle_start_date(2024, 10, cycle_day=5, weekend_rule="fri_sat", shift_direction="previous"), date(2024, 10, 3))
+        self.assertEqual(get_cycle_start_date(2024, 10, cycle_day=5, weekend_rule="fri_sat", shift_direction="next"), date(2024, 10, 6))
 
         # Per-user custom cycle day (e.g. Day 15)
-        d_custom = get_cycle_start_date(2026, 12, shift_direction="previous", cycle_day=15)
+        d_custom = get_cycle_start_date(2026, 12, shift_direction="previous", cycle_day=15, weekend_rule="fri_sat")
         self.assertEqual(d_custom, date(2026, 12, 15))
 
     def test_quick_text_parser(self):
@@ -152,7 +154,7 @@ class TestSalaryTracker(unittest.TestCase):
 
     def test_multi_user_isolation(self):
         u1, u2 = 111111, 222222
-        update_user_setting(u1, "currency", "EGP")
+        update_user_setting(u1, "currency", "EUR")
         update_user_setting(u2, "currency", "USD")
         update_user_setting(u2, "cycle_day", 15)
 
@@ -166,7 +168,7 @@ class TestSalaryTracker(unittest.TestCase):
         s2 = get_cycle_summary(c2['id'])
         self.assertEqual(s1['remaining_balance'], 9800.0)
         self.assertEqual(s2['remaining_balance'], 4950.0)
-        self.assertEqual(get_or_create_user_settings(u1)['currency'], "EGP")
+        self.assertEqual(get_or_create_user_settings(u1)['currency'], "EUR")
         self.assertEqual(get_or_create_user_settings(u2)['currency'], "USD")
         self.assertEqual(get_or_create_user_settings(u2)['cycle_day'], 15)
 
@@ -179,7 +181,7 @@ class TestSalaryTracker(unittest.TestCase):
 
         try:
             # 1. Verify Telegram Mini App HMAC validation
-            user_payload = json.dumps({"id": 777777, "first_name": "Hamza"})
+            user_payload = json.dumps({"id": 777777, "first_name": "Alex"})
             auth_date = str(int(time.time()))
             pairs = sorted([f"auth_date={auth_date}", f"user={user_payload}"])
             secret_key = hmac.new(b"WebAppData", b"12345:TEST_TOKEN", hashlib.sha256).digest()
@@ -192,11 +194,11 @@ class TestSalaryTracker(unittest.TestCase):
             self.assertTrue(verify_user_web_pin(777777, "4321"))
             self.assertFalse(verify_user_web_pin(777777, "0000"))
 
-            web_uid = register_or_login_web_user("hamza_web", "9999", allow_register=True)
+            web_uid = register_or_login_web_user("alex_web", "9999", allow_register=True)
             self.assertIsNotNone(web_uid)
             self.assertLess(web_uid, 0)
-            self.assertEqual(register_or_login_web_user("hamza_web", "9999", allow_register=False), web_uid)
-            self.assertIsNone(register_or_login_web_user("hamza_web", "wrong", allow_register=False))
+            self.assertEqual(register_or_login_web_user("alex_web", "9999", allow_register=False), web_uid)
+            self.assertIsNone(register_or_login_web_user("alex_web", "wrong", allow_register=False))
 
             # 3. Verify live HTTP server endpoints
             server, _ = start_web_server_in_background(0)
@@ -251,14 +253,22 @@ class TestSalaryTracker(unittest.TestCase):
                 with urllib.request.urlopen(req) as r:
                     boot = json.loads(r.read().decode("utf-8"))
                     self.assertEqual(boot["username"], "ali_app")
+                    self.assertEqual(boot["settings"]["currency"], "USD")
+                    self.assertEqual(boot["settings"]["cycle_day"], 1)
+                    self.assertEqual(boot["settings"]["weekend_rule"], "sat_sun")
+                    self.assertEqual(boot["settings"]["weekend_shift"], "none")
                     self.assertTrue(boot["needs_cycle_setup"])
                     cycle_id = boot["selected_cycle"]["id"]
 
-                # Setup cycle via API (including fixed_saving = 2000)
+                # Setup cycle via API (customizing cycle_day=10, weekend_rule='fri_sat', weekend_shift='previous', and fixed_saving=2000)
                 setup_req = urllib.request.Request(
                     f"{base}/api/cycle/setup",
                     data=json.dumps({
                         "cycle_id": cycle_id,
+                        "cycle_day": 10,
+                        "currency": "EUR",
+                        "weekend_rule": "fri_sat",
+                        "weekend_shift": "previous",
                         "salary": 20000,
                         "fixed_saving": 2000,
                         "fixed_expenses": [{"title": "Rent", "amount": 5000}]
@@ -268,12 +278,37 @@ class TestSalaryTracker(unittest.TestCase):
                 )
                 with urllib.request.urlopen(setup_req) as r:
                     after_setup = json.loads(r.read().decode("utf-8"))
+                    # Verify updated user schedule & currency returned from /api/cycle/setup
+                    self.assertEqual(after_setup["settings"]["cycle_day"], 10)
+                    self.assertEqual(after_setup["settings"]["currency"], "EUR")
+                    self.assertEqual(after_setup["settings"]["weekend_rule"], "fri_sat")
+                    self.assertEqual(after_setup["settings"]["weekend_shift"], "previous")
+                    cycle_id = after_setup["selected_cycle"]["id"]
                     # 20000 - 5000 (fixed) - 2000 (fixed_saving) = 13000; remaining NOT auto-added
                     self.assertEqual(after_setup["summary"]["fixed_saving"], 2000.0)
                     self.assertEqual(after_setup["summary"]["remaining_balance"], 13000.0)
                     self.assertEqual(after_setup["savings"]["total_fixed_savings"], 2000.0)
                     self.assertEqual(after_setup["savings"]["cumulative_balance"], 2000.0)
                     self.assertFalse(after_setup["needs_cycle_setup"])
+
+                # Update settings via API to exact calendar day 15
+                set_req = urllib.request.Request(
+                    f"{base}/api/settings",
+                    data=json.dumps({
+                        "cycle_day": 15,
+                        "weekend_rule": "none",
+                        "weekend_shift": "none",
+                        "currency": "USD"
+                    }).encode("utf-8"),
+                    headers={"Authorization": f"Bearer {ali_token}", "Content-Type": "application/json"},
+                    method="POST"
+                )
+                with urllib.request.urlopen(set_req) as r:
+                    after_set = json.loads(r.read().decode("utf-8"))
+                    self.assertEqual(after_set["settings"]["cycle_day"], 15)
+                    self.assertEqual(after_set["settings"]["weekend_rule"], "none")
+                    self.assertEqual(after_set["settings"]["weekend_shift"], "none")
+                    self.assertEqual(after_set["settings"]["currency"], "USD")
 
                 # Add transaction via API (auto-category)
                 tx_req = urllib.request.Request(
@@ -485,7 +520,7 @@ class TestSalaryTracker(unittest.TestCase):
         add_transaction(cycle['id'], user_id, 'expense', 500.0, 'Food & Groceries', 'Groceries')
         summary = get_cycle_summary(cycle['id'])
 
-        buf = generate_monthly_chart(summary, currency="EGP")
+        buf = generate_monthly_chart(summary, currency="USD")
         self.assertIsNotNone(buf)
         data = buf.getvalue()
         self.assertGreater(len(data), 1000)
@@ -517,7 +552,7 @@ class TestSalaryTracker(unittest.TestCase):
         try:
             ai_summary.GEMINI_API_KEY = ""
             ai_summary.OPENAI_API_KEY = ""
-            res = generate_ai_summary(user_id, curr["id"], currency="EGP", today=date(2026, 11, 20))
+            res = generate_ai_summary(user_id, curr["id"], currency="USD", today=date(2026, 11, 20))
             self.assertEqual(res["provider"], "smart_local")
             self.assertIn("Shopping", res["summary_text"])
             self.assertIn("Coffee", res["summary_text"])
@@ -685,7 +720,7 @@ class TestSalaryTracker(unittest.TestCase):
         # 4. Multi-Month Trends & Chart
         trends = get_multi_month_trends(user_id, limit=6)
         self.assertEqual(len(trends), 4)
-        buf = generate_trend_chart(trends, currency="EGP")
+        buf = generate_trend_chart(trends, currency="USD")
         self.assertTrue(buf.getvalue().startswith(b"\x89PNG"))
 
         # 5. AI Media Parser (missing key fallback check)
@@ -693,7 +728,7 @@ class TestSalaryTracker(unittest.TestCase):
         orig_key = ai_media.GEMINI_API_KEY
         try:
             ai_media.GEMINI_API_KEY = ""
-            res = parse_receipt_or_voice_with_gemini(b"fake", "image/jpeg", "EGP")
+            res = parse_receipt_or_voice_with_gemini(b"fake", "image/jpeg", "USD")
             self.assertTrue(res.get("missing_key"))
         finally:
             ai_media.GEMINI_API_KEY = orig_key

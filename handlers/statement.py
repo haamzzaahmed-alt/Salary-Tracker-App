@@ -3,7 +3,7 @@ import logging
 from datetime import datetime
 from telegram import Update, InlineKeyboardMarkup, InlineKeyboardButton
 from telegram.ext import ContextTypes
-from config import WEEKEND_SHIFT, CYCLE_DAY
+from config import DEFAULT_CURRENCY, WEEKEND_RULE, WEEKEND_SHIFT, CYCLE_DAY
 from cycle_manager import get_active_cycle, get_month_name
 from database import (
     get_or_create_user_settings,
@@ -72,11 +72,12 @@ async def show_statement_menu(update: Update, context: ContextTypes.DEFAULT_TYPE
     """Entry point for /statement or clicking Detailed Statement."""
     user = update.effective_user
     settings = get_or_create_user_settings(user.id)
-    currency = settings.get("currency", "EGP")
+    currency = settings.get("currency", DEFAULT_CURRENCY)
     shift_dir = settings.get("weekend_shift", WEEKEND_SHIFT)
-    cycle_day = settings.get("cycle_day", CYCLE_DAY)
+    cycle_day = int(settings.get("cycle_day", CYCLE_DAY))
+    weekend_rule = settings.get("weekend_rule", WEEKEND_RULE)
 
-    start_date, end_date, month_key = get_active_cycle(shift_direction=shift_dir, cycle_day=cycle_day)
+    start_date, end_date, month_key = get_active_cycle(shift_direction=shift_dir, cycle_day=cycle_day, weekend_rule=weekend_rule)
     cycle = get_or_create_cycle(user.id, month_key, start_date.isoformat(), end_date.isoformat())
 
     await display_statement(update, cycle['id'], page=0, currency=currency)
@@ -106,7 +107,7 @@ async def handle_statement_callbacks(update: Update, context: ContextTypes.DEFAU
     data = query.data
     user = update.effective_user
     settings = get_or_create_user_settings(user.id)
-    currency = settings.get("currency", "EGP")
+    currency = settings.get("currency", DEFAULT_CURRENCY)
 
     if data.startswith("stmtpage_"):
         parts = data.split("_")
@@ -130,8 +131,9 @@ async def handle_csv_export(update: Update, context: ContextTypes.DEFAULT_TYPE):
         user = update.effective_user
         settings = get_or_create_user_settings(user.id)
         shift_dir = settings.get("weekend_shift", WEEKEND_SHIFT)
-        cycle_day = settings.get("cycle_day", CYCLE_DAY)
-        start_date, end_date, month_key = get_active_cycle(shift_direction=shift_dir, cycle_day=cycle_day)
+        cycle_day = int(settings.get("cycle_day", CYCLE_DAY))
+        weekend_rule = settings.get("weekend_rule", WEEKEND_RULE)
+        start_date, end_date, month_key = get_active_cycle(shift_direction=shift_dir, cycle_day=cycle_day, weekend_rule=weekend_rule)
         cycle = get_or_create_cycle(user.id, month_key, start_date.isoformat(), end_date.isoformat())
         cycle_id = cycle['id']
         msg_target = update.message

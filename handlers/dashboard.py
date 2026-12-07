@@ -5,7 +5,7 @@ from typing import Optional
 from telegram import Update, InlineKeyboardMarkup, InlineKeyboardButton
 from telegram.ext import ContextTypes
 from ai_summary import generate_ai_summary_async
-from config import WEEKEND_SHIFT, CYCLE_DAY
+from config import DEFAULT_CURRENCY, WEEKEND_RULE, WEEKEND_SHIFT, CYCLE_DAY
 from cycle_manager import get_active_cycle, get_cycle_progress, format_date_human, get_month_name
 from database import (
     get_or_create_user_settings,
@@ -139,11 +139,12 @@ async def show_current_dashboard(update: Update, context: ContextTypes.DEFAULT_T
     """Displays the dashboard for the active cycle."""
     user = update.effective_user
     settings = get_or_create_user_settings(user.id)
-    currency = settings.get("currency", "EGP")
+    currency = settings.get("currency", DEFAULT_CURRENCY)
     shift_dir = settings.get("weekend_shift", WEEKEND_SHIFT)
-    cycle_day = settings.get("cycle_day", CYCLE_DAY)
+    cycle_day = int(settings.get("cycle_day", CYCLE_DAY))
+    weekend_rule = settings.get("weekend_rule", WEEKEND_RULE)
 
-    start_date, end_date, month_key = get_active_cycle(shift_direction=shift_dir, cycle_day=cycle_day)
+    start_date, end_date, month_key = get_active_cycle(shift_direction=shift_dir, cycle_day=cycle_day, weekend_rule=weekend_rule)
     cycle = get_or_create_cycle(user.id, month_key, start_date.isoformat(), end_date.isoformat())
     summary = get_cycle_summary(cycle['id'])
 
@@ -160,7 +161,7 @@ async def show_specific_cycle_dashboard(update: Update, context: ContextTypes.DE
     """Displays the dashboard for a specific selected cycle."""
     user = update.effective_user
     settings = get_or_create_user_settings(user.id)
-    currency = settings.get("currency", "EGP")
+    currency = settings.get("currency", DEFAULT_CURRENCY)
     summary = get_cycle_summary(cycle_id)
 
     if not summary:
@@ -208,7 +209,7 @@ async def handle_chart_request(update: Update, context: ContextTypes.DEFAULT_TYP
     cycle_id = int(data.replace("chart_", ""))
     summary = get_cycle_summary(cycle_id)
     settings = get_or_create_user_settings(user.id)
-    currency = settings.get("currency", "EGP")
+    currency = settings.get("currency", DEFAULT_CURRENCY)
 
     chart_img = generate_monthly_chart(summary, currency)
     month_name = get_month_name(summary['cycle']['month_key'])
@@ -230,7 +231,7 @@ async def handle_trend_chart_request(update: Update, context: ContextTypes.DEFAU
         msg_target = update.message
     user = update.effective_user
     settings = get_or_create_user_settings(user.id)
-    currency = settings.get("currency", "EGP")
+    currency = settings.get("currency", DEFAULT_CURRENCY)
     trends = get_multi_month_trends(user.id, limit=6)
     chart_buf = generate_trend_chart(trends, currency=currency)
     await msg_target.reply_photo(
@@ -243,11 +244,12 @@ async def handle_spending_insights(update: Update, context: ContextTypes.DEFAULT
     """Button click for spending tips / insights."""
     user = update.effective_user
     settings = get_or_create_user_settings(user.id)
-    currency = settings.get("currency", "EGP")
+    currency = settings.get("currency", DEFAULT_CURRENCY)
     shift_dir = settings.get("weekend_shift", WEEKEND_SHIFT)
-    cycle_day = settings.get("cycle_day", CYCLE_DAY)
+    cycle_day = int(settings.get("cycle_day", CYCLE_DAY))
+    weekend_rule = settings.get("weekend_rule", WEEKEND_RULE)
 
-    start_date, end_date, month_key = get_active_cycle(shift_direction=shift_dir, cycle_day=cycle_day)
+    start_date, end_date, month_key = get_active_cycle(shift_direction=shift_dir, cycle_day=cycle_day, weekend_rule=weekend_rule)
     cycle = get_or_create_cycle(user.id, month_key, start_date.isoformat(), end_date.isoformat())
     summary = get_cycle_summary(cycle['id'])
 
@@ -261,7 +263,7 @@ async def handle_spending_insights(update: Update, context: ContextTypes.DEFAULT
             f"{generate_savings_advice(highest_cat, currency)}\n\n"
             f"📌 *Golden Budgeting Rules:*\n"
             f"1. *50/30/20 Rule:* Try keeping Fixed Expenses ≤ 50%, Discretionary Spending ≤ 30%, and Savings ≥ 20%.\n"
-            f"2. *Pacing:* Check your daily safe allowance in the dashboard to avoid running out before Day 5."
+            f"2. *Pacing:* Check your daily safe allowance in the dashboard to stay on track until your next payday (Day {cycle_day})."
         )
 
     await update.message.reply_text(msg, parse_mode="Markdown", reply_markup=get_main_menu_keyboard())
@@ -275,12 +277,13 @@ async def handle_ai_summary(
     """Generates and sends an AI-powered financial summary for a cycle."""
     user = update.effective_user
     settings = get_or_create_user_settings(user.id)
-    currency = settings.get("currency", "EGP")
+    currency = settings.get("currency", DEFAULT_CURRENCY)
     shift_dir = settings.get("weekend_shift", WEEKEND_SHIFT)
     cycle_day = int(settings.get("cycle_day", CYCLE_DAY))
+    weekend_rule = settings.get("weekend_rule", WEEKEND_RULE)
 
     if cycle_id is None:
-        start_date, end_date, month_key = get_active_cycle(shift_direction=shift_dir, cycle_day=cycle_day)
+        start_date, end_date, month_key = get_active_cycle(shift_direction=shift_dir, cycle_day=cycle_day, weekend_rule=weekend_rule)
         cycle = get_or_create_cycle(user.id, month_key, start_date.isoformat(), end_date.isoformat())
         cycle_id = cycle["id"]
     else:

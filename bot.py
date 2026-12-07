@@ -46,7 +46,9 @@ from handlers.settings import (
     show_settings_menu,
     handle_settings_callbacks,
     custom_currency_input,
-    CURRENCY_INPUT
+    custom_cycle_day_input,
+    CURRENCY_INPUT,
+    CYCLE_DAY_INPUT
 )
 from handlers.savings import (
     show_savings_menu,
@@ -106,7 +108,7 @@ async def generic_callback_router(update: Update, context: ContextTypes.DEFAULT_
     elif data == "choose_month_dash":
         await handle_month_selector(update, context)
     elif data in ["set_currency", "set_cycle_day", "set_shift_rule", "set_notify_hour", "back_to_settings", "back_to_menu"] or \
-         data.startswith("curr_set_") or data.startswith("cday_set_") or data.startswith("shift_to_") or data.startswith("hour_set_"):
+         data.startswith("curr_set_") or data.startswith("cday_set_") or data.startswith("wrule_") or data.startswith("shift_to_") or data.startswith("hour_set_"):
         await handle_settings_callbacks(update, context)
     else:
         await update.callback_query.answer()
@@ -187,9 +189,13 @@ def main():
     app.add_handler(get_savings_flow_handler())
 
     currency_conv_handler = ConversationHandler(
-        entry_points=[CallbackQueryHandler(handle_settings_callbacks, pattern="^curr_set_custom$")],
+        entry_points=[
+            CallbackQueryHandler(handle_settings_callbacks, pattern="^curr_set_custom$"),
+            CallbackQueryHandler(handle_settings_callbacks, pattern="^cday_set_custom$"),
+        ],
         states={
-            CURRENCY_INPUT: [MessageHandler(filters.TEXT & ~filters.COMMAND, custom_currency_input)]
+            CURRENCY_INPUT: [MessageHandler(filters.TEXT & ~filters.COMMAND, custom_currency_input)],
+            CYCLE_DAY_INPUT: [MessageHandler(filters.TEXT & ~filters.COMMAND, custom_cycle_day_input)],
         },
         fallbacks=[CommandHandler("cancel", lambda u, c: ConversationHandler.END)],
         allow_reentry=True,

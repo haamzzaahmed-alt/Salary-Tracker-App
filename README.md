@@ -10,15 +10,15 @@ pinned: false
 
 # 💼 Salary & Expense Tracker (Web App + PWA + Telegram Bot)
 
-A full-stack personal finance assistant designed around **monthly salary cycles** (Day 5 adjusted for Friday/Saturday weekends), combining a **mobile-first Web App / installable Phone PWA** and a **24/7 Telegram Bot + Mini App** synced to the same database (PostgreSQL on Neon/cloud or local SQLite).
+A full-stack personal finance assistant designed around **customizable monthly salary cycles** (any payday from Day 1–28, with optional Sat/Sun or Fri/Sat weekend business-day shifts), combining a **mobile-first Web App / installable Phone PWA** and a **24/7 Telegram Bot + Mini App** synced to the same database (PostgreSQL on Neon/cloud or local SQLite).
 
 ---
 
 ## 🌟 Key Features
 
-1. **Smart Business-Day Salary Cycle (Day 5 Rule)**
-   - Cycle starts on Day 5 of every month (customizable from Day 1–28).
-   - If Day 5 falls on **Friday or Saturday**, it automatically shifts to the next business day (**Sunday**) or preceding business day (**Thursday**) based on your preference.
+1. **Flexible Salary Cycle & Optional Weekend Adjustment**
+   - Choose any salary cycle start day (**Day 1–28**) right inside **Cycle Setup** or **Settings** (defaults to **Day 1**).
+   - Pick your region's weekend calendar (**Sat/Sun**, **Fri/Sat**, or **Exact Calendar Date Only**) and choose whether paydays falling on a weekend stay on the **exact date**, shift to the **previous business day**, or shift to the **following business day**.
 
 2. **Cycle Setup, Fixed Expenses & Fixed Monthly Saving**
    - Enter your monthly salary, **Fixed Monthly Saving**, and itemized **Fixed Expenses** (`Rent`, `Gamyaa`, `Settlement`, `Internet`, etc.).
@@ -67,9 +67,10 @@ See [HOSTING_GUIDE.md](HOSTING_GUIDE.md) for the full 2-minute Vercel + Neon set
    PORT=8080
    WEB_APP_SECRET=change-this-to-a-long-random-secret
    DATABASE_URL=                  # Optional PostgreSQL URL; leave empty for local SQLite
-   DEFAULT_CURRENCY=EGP
-   CYCLE_DAY=5
-   WEEKEND_SHIFT=next
+   DEFAULT_CURRENCY=USD
+   CYCLE_DAY=1
+   WEEKEND_RULE=sat_sun
+   WEEKEND_SHIFT=none
    NOTIFICATION_HOUR=9
    NOTIFICATION_MINUTE=0
 
@@ -138,7 +139,7 @@ salary_tracker_bot/
 ├── categories.py            # Expense categories & keyword auto-detection
 ├── charts.py                # Matplotlib donut, flow & multi-month trend charts
 ├── config.py                # Environment configuration loader
-├── cycle_manager.py         # Business-day cycle math (Day 5 + Fri/Sat shift)
+├── cycle_manager.py         # Customizable salary cycle & weekend shift math
 ├── database.py              # PostgreSQL & SQLite unified data layer
 ├── keyboards.py             # Telegram reply & inline keyboards
 ├── scheduler.py             # Automated cycle-start & end-of-cycle alerts

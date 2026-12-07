@@ -326,7 +326,7 @@ def _build_smart_local_summary(ctx: Dict[str, Any]) -> str:
 def generate_ai_summary(
     user_id: int,
     cycle_id: int,
-    currency: str = "EGP",
+    currency: str = "USD",
     today: Optional[date] = None,
 ) -> Dict[str, Any]:
     """
@@ -390,7 +390,7 @@ def generate_ai_summary(
 async def generate_ai_summary_async(
     user_id: int,
     cycle_id: int,
-    currency: str = "EGP",
+    currency: str = "USD",
     today: Optional[date] = None,
 ) -> Dict[str, Any]:
     """Async wrapper so Telegram handlers don't block the event loop."""

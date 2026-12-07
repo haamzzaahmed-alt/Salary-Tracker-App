@@ -13,6 +13,7 @@ from config import (
     DATABASE_URL,
     DEFAULT_CURRENCY,
     CYCLE_DAY,
+    WEEKEND_RULE,
     WEEKEND_SHIFT,
     NOTIFICATION_HOUR,
     NOTIFICATION_MINUTE,
@@ -102,9 +103,10 @@ def init_db():
         cursor.execute(f"""
             CREATE TABLE IF NOT EXISTS user_settings (
                 user_id BIGINT PRIMARY KEY,
-                currency TEXT NOT NULL DEFAULT 'EGP',
-                cycle_day INTEGER NOT NULL DEFAULT 5,
-                weekend_shift TEXT NOT NULL DEFAULT 'previous',
+                currency TEXT NOT NULL DEFAULT 'USD',
+                cycle_day INTEGER NOT NULL DEFAULT 1,
+                weekend_rule TEXT NOT NULL DEFAULT 'sat_sun',
+                weekend_shift TEXT NOT NULL DEFAULT 'none',
                 notification_hour INTEGER NOT NULL DEFAULT 9,
                 notification_minute INTEGER NOT NULL DEFAULT 0,
                 web_pin_hash TEXT DEFAULT NULL,
@@ -248,6 +250,7 @@ def init_db():
 
         # Safe migrations for existing databases created before upgrades
         if pg:
+            cursor.execute("ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS weekend_rule TEXT NOT NULL DEFAULT 'sat_sun';")
             cursor.execute("ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS savings_goal REAL NOT NULL DEFAULT 0.0;")
             cursor.execute("ALTER TABLE cycles ADD COLUMN IF NOT EXISTS fixed_saving REAL NOT NULL DEFAULT 0.0;")
             cursor.execute("ALTER TABLE transactions ADD COLUMN IF NOT EXISTS payment_method TEXT NOT NULL DEFAULT 'card';")
@@ -255,6 +258,7 @@ def init_db():
             cursor.execute("PRAGMA table_info(user_settings)")
             existing_cols = {row["name"] for row in cursor.fetchall()}
             migrations = {
+                "weekend_rule": "TEXT NOT NULL DEFAULT 'sat_sun'",
                 "web_pin_hash": "TEXT DEFAULT NULL",
                 "last_prompted_cycle": "TEXT DEFAULT NULL",
                 "last_wrapup_cycle": "TEXT DEFAULT NULL",
@@ -396,10 +400,10 @@ def get_or_create_user_settings(user_id: int) -> Dict[str, Any]:
             _execute(
                 cursor,
                 """
-                INSERT INTO user_settings (user_id, currency, cycle_day, weekend_shift, notification_hour, notification_minute)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO user_settings (user_id, currency, cycle_day, weekend_rule, weekend_shift, notification_hour, notification_minute)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
-                (user_id, DEFAULT_CURRENCY, CYCLE_DAY, WEEKEND_SHIFT, NOTIFICATION_HOUR, NOTIFICATION_MINUTE)
+                (user_id, DEFAULT_CURRENCY, CYCLE_DAY, WEEKEND_RULE, WEEKEND_SHIFT, NOTIFICATION_HOUR, NOTIFICATION_MINUTE)
             )
             conn.commit()
             _execute(cursor, "SELECT * FROM user_settings WHERE user_id = ?", (user_id,))
@@ -417,6 +421,7 @@ def update_user_setting(user_id: int, key: str, value: Any):
     allowed_keys = [
         'currency',
         'cycle_day',
+        'weekend_rule',
         'weekend_shift',
         'notification_hour',
         'notification_minute',
@@ -461,6 +466,11 @@ def update_cycle_fixed_saving(cycle_id: int, fixed_saving: float):
     with get_connection() as conn:
         cursor = conn.cursor()
         _execute(cursor, "UPDATE cycles SET fixed_saving = ? WHERE id = ?", (max(0.0, float(fixed_saving)), cycle_id))
+
+def update_cycle_dates(cycle_id: int, cycle_start: str, cycle_end: str):
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        _execute(cursor, "UPDATE cycles SET cycle_start = ?, cycle_end = ? WHERE id = ?", (cycle_start, cycle_end, cycle_id))
 
 def get_cycle_by_id(cycle_id: int) -> Optional[Dict[str, Any]]:
     with get_connection() as conn:

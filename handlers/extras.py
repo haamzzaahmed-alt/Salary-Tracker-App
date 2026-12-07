@@ -4,7 +4,7 @@ from telegram import Update, InlineKeyboardMarkup, InlineKeyboardButton
 from telegram.ext import ContextTypes
 from ai_media import parse_receipt_or_voice_async
 from categories import CATEGORIES
-from config import WEEKEND_SHIFT, CYCLE_DAY
+from config import DEFAULT_CURRENCY, WEEKEND_RULE, WEEKEND_SHIFT, CYCLE_DAY
 from cycle_manager import get_active_cycle, get_month_name
 from database import (
     add_installment,
@@ -40,7 +40,7 @@ async def handle_media_entry(update: Update, context: ContextTypes.DEFAULT_TYPE)
     """Automatically scans receipt photos or transcribes voice notes into transactions."""
     user = update.effective_user
     settings = get_or_create_user_settings(user.id)
-    currency = settings.get("currency", "EGP")
+    currency = settings.get("currency", DEFAULT_CURRENCY)
 
     msg = update.message
     file_obj = None
@@ -89,9 +89,10 @@ async def budgets_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """View or set category monthly budget caps: /budgets or /budget Food 3000"""
     user = update.effective_user
     settings = get_or_create_user_settings(user.id)
-    currency = settings.get("currency", "EGP")
+    currency = settings.get("currency", DEFAULT_CURRENCY)
     shift_dir = settings.get("weekend_shift", WEEKEND_SHIFT)
     cycle_day = int(settings.get("cycle_day", CYCLE_DAY))
+    weekend_rule = settings.get("weekend_rule", WEEKEND_RULE)
 
     args = context.args or []
     if len(args) >= 2:
@@ -111,7 +112,7 @@ async def budgets_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         except ValueError:
             pass
 
-    s_d, e_d, m_k = get_active_cycle(shift_direction=shift_dir, cycle_day=cycle_day)
+    s_d, e_d, m_k = get_active_cycle(shift_direction=shift_dir, cycle_day=cycle_day, weekend_rule=weekend_rule)
     cycle = get_or_create_cycle(user.id, m_k, s_d.isoformat(), e_d.isoformat())
     summary = get_cycle_summary(cycle["id"])
     budgets = summary.get("budgets", {})
@@ -141,11 +142,12 @@ async def installments_command(update: Update, context: ContextTypes.DEFAULT_TYP
     """View or add installments: /installments or /installment Phone 1500 12 [current_num]"""
     user = update.effective_user
     settings = get_or_create_user_settings(user.id)
-    currency = settings.get("currency", "EGP")
+    currency = settings.get("currency", DEFAULT_CURRENCY)
     shift_dir = settings.get("weekend_shift", WEEKEND_SHIFT)
     cycle_day = int(settings.get("cycle_day", CYCLE_DAY))
+    weekend_rule = settings.get("weekend_rule", WEEKEND_RULE)
 
-    s_d, e_d, m_k = get_active_cycle(shift_direction=shift_dir, cycle_day=cycle_day)
+    s_d, e_d, m_k = get_active_cycle(shift_direction=shift_dir, cycle_day=cycle_day, weekend_rule=weekend_rule)
     cycle = get_or_create_cycle(user.id, m_k, s_d.isoformat(), e_d.isoformat())
 
     args = context.args or []
@@ -214,10 +216,11 @@ async def record_iou_and_reply(
     note: str = "",
 ):
     settings = get_or_create_user_settings(user_id)
-    currency = settings.get("currency", "EGP")
+    currency = settings.get("currency", DEFAULT_CURRENCY)
     shift_dir = settings.get("weekend_shift", WEEKEND_SHIFT)
     cycle_day = int(settings.get("cycle_day", CYCLE_DAY))
-    s_d, e_d, m_k = get_active_cycle(shift_direction=shift_dir, cycle_day=cycle_day)
+    weekend_rule = settings.get("weekend_rule", WEEKEND_RULE)
+    s_d, e_d, m_k = get_active_cycle(shift_direction=shift_dir, cycle_day=cycle_day, weekend_rule=weekend_rule)
     cycle = get_or_create_cycle(user_id, m_k, s_d.isoformat(), e_d.isoformat())
 
     iou_id = add_iou(user_id, cycle["id"], direction, person, amount, payment_method=method, note=note)
@@ -278,7 +281,7 @@ async def ious_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Show open & settled IOUs with 1-tap Settle buttons."""
     user = update.effective_user
     settings = get_or_create_user_settings(user.id)
-    currency = settings.get("currency", "EGP")
+    currency = settings.get("currency", DEFAULT_CURRENCY)
     data = get_ious(user.id)
     open_items = [e for e in data["entries"] if not e["settled"]]
 
@@ -321,7 +324,8 @@ async def handle_iou_settle_callback(update: Update, context: ContextTypes.DEFAU
     settings = get_or_create_user_settings(user.id)
     shift_dir = settings.get("weekend_shift", WEEKEND_SHIFT)
     cycle_day = int(settings.get("cycle_day", CYCLE_DAY))
-    s_d, e_d, m_k = get_active_cycle(shift_direction=shift_dir, cycle_day=cycle_day)
+    weekend_rule = settings.get("weekend_rule", WEEKEND_RULE)
+    s_d, e_d, m_k = get_active_cycle(shift_direction=shift_dir, cycle_day=cycle_day, weekend_rule=weekend_rule)
     cycle = get_or_create_cycle(user.id, m_k, s_d.isoformat(), e_d.isoformat())
 
     if settle_iou(iou_id, user.id, cycle["id"]):

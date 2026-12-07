@@ -13,8 +13,10 @@ services:
       - key: WEB_APP_SECRET
         generateValue: true
       - key: DEFAULT_CURRENCY
-        value: EGP
+        value: USD
       - key: CYCLE_DAY
-        value: 5
+        value: 1
+      - key: WEEKEND_RULE
+        value: sat_sun
       - key: WEEKEND_SHIFT
-        value: next
+        value: none

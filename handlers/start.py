@@ -1,7 +1,7 @@
 import logging
 from telegram import Update, InlineKeyboardMarkup, InlineKeyboardButton, WebAppInfo
 from telegram.ext import ContextTypes
-from config import ALLOWED_USER_ID, WEB_APP_URL, PORT
+from config import ALLOWED_USER_ID, WEB_APP_URL, PORT, DEFAULT_CURRENCY, WEEKEND_RULE, WEEKEND_SHIFT, CYCLE_DAY
 from database import get_or_create_user_settings, set_user_web_pin
 from keyboards import get_main_menu_keyboard
 from web_app import create_session_token
@@ -33,12 +33,22 @@ async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     # Ensure settings exist
     settings = get_or_create_user_settings(user.id)
-    currency = settings.get("currency", "EGP")
+    currency = settings.get("currency", DEFAULT_CURRENCY)
+    cycle_day = int(settings.get("cycle_day", CYCLE_DAY))
+    weekend_rule = settings.get("weekend_rule", WEEKEND_RULE)
+    weekend_shift = settings.get("weekend_shift", WEEKEND_SHIFT)
+    if weekend_shift == "none" or weekend_rule == "none":
+        rule_note = "exact calendar date"
+    else:
+        wk = "Sat/Sun" if weekend_rule == "sat_sun" else "Fri/Sat"
+        dir_lbl = "previous" if weekend_shift == "previous" else "next"
+        rule_note = f"shifts to {dir_lbl} business day if {wk}"
 
     welcome_text = (
         f"👋 *Welcome, {user.first_name}! Your Personal Salary Tracker is Ready.*\n\n"
-        f"📅 *Salary Cycle:* Day 5 of every month (adjusted if Friday/Saturday).\n"
+        f"📅 *Salary Cycle:* Starts Day {cycle_day} of every month ({rule_note}).\n"
         f"💱 *Current Currency:* `{currency}`\n\n"
+        f"💡 Tap *⚙️ Settings* anytime to customize your start day (1–28), weekend rule, or currency.\n\n"
         f"⚡ *Quick Fast-Track Entry (Type anytime):*\n"
         f"• `50 coffee` → Logs 50 {currency} expense\n"
         f"• `-120 groceries` → Logs 120 {currency} expense\n"
@@ -67,8 +77,8 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "• `credit 200 Refund` (for income/credit)\n\n"
         "🔄 *Remaining balance is recalculated instantly after every entry!*\n\n"
         "🎯 *2. Salary Cycle Logic:*\n"
-        "• The cycle runs around Day 5 of each month.\n"
-        "• If Day 5 is Friday or Saturday, it automatically shifts to business day (Thursday).\n"
+        "• Choose any salary start day from Day 1 to Day 28 in *⚙️ Settings* or during cycle setup.\n"
+        "• Optionally auto-shift weekends (Sat/Sun or Fri/Sat) to the previous or next business day, or keep the exact date.\n"
         "• At the start of each cycle, set your salary and fixed expenses (Rent, Bills, etc.).\n"
         "• The remaining amount becomes your discretionary spending budget!\n\n"
         "📊 *3. Analytics & Savings:*\n"

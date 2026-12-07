@@ -5,7 +5,7 @@ matplotlib.use('Agg')  # Non-interactive backend for server/bot use
 import matplotlib.pyplot as plt
 import matplotlib.patches as patches
 
-def generate_monthly_chart(summary: Dict[str, Any], currency: str = "EGP") -> io.BytesIO:
+def generate_monthly_chart(summary: Dict[str, Any], currency: str = "USD") -> io.BytesIO:
     """
     Generate a high-quality visualization of the monthly spending and budget.
     Returns a BytesIO stream containing the PNG image.
@@ -157,7 +157,7 @@ def generate_monthly_chart(summary: Dict[str, Any], currency: str = "EGP") -> io
     return buf
 
 
-def generate_trend_chart(trends: list, currency: str = "EGP") -> io.BytesIO:
+def generate_trend_chart(trends: list, currency: str = "USD") -> io.BytesIO:
     """Generate a multi-month trend chart comparing Salary, Total Spent, and Total Saved."""
     bg_color = "#1E1F29"
     card_color = "#282A36"

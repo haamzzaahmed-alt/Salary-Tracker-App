@@ -2,7 +2,7 @@ import asyncio
 import logging
 from datetime import date, datetime, timedelta
 from telegram import InlineKeyboardMarkup, InlineKeyboardButton, Bot
-from config import ALLOWED_USER_ID, WEEKEND_SHIFT, CYCLE_DAY
+from config import ALLOWED_USER_ID, DEFAULT_CURRENCY, WEEKEND_RULE, WEEKEND_SHIFT, CYCLE_DAY
 from cycle_manager import get_active_cycle, get_month_name
 from database import (
     get_or_create_user_settings,
@@ -28,12 +28,14 @@ async def check_user_cycle(bot: Bot, settings: dict, today: date, current_hour: 
 
     shift_dir = settings.get("weekend_shift", WEEKEND_SHIFT)
     cycle_day = int(settings.get("cycle_day", CYCLE_DAY))
-    currency = settings.get("currency", "EGP")
+    weekend_rule = settings.get("weekend_rule", WEEKEND_RULE)
+    currency = settings.get("currency", DEFAULT_CURRENCY)
 
     start_date, end_date, month_key = get_active_cycle(
         target_date=today,
         shift_direction=shift_dir,
-        cycle_day=cycle_day
+        cycle_day=cycle_day,
+        weekend_rule=weekend_rule,
     )
 
     # 1. Cycle Start Prompt
@@ -43,7 +45,7 @@ async def check_user_cycle(bot: Bot, settings: dict, today: date, current_hour: 
             month_name = get_month_name(month_key)
             msg = (
                 f"🔔 *NEW SALARY CYCLE STARTED — {month_name.upper()}!* 🔔\n\n"
-                f"Good morning! Today is your salary cycle day (Day {cycle_day} adjusted for business days).\n\n"
+                f"Good morning! Today is your salary cycle start date (configured Day {cycle_day}).\n\n"
                 f"Let's get your budget organized:\n"
                 f"1. How much salary did you receive?\n"
                 f"2. What are your fixed expenses for this month?\n\n"

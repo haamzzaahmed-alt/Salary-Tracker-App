@@ -517,7 +517,7 @@
 
       <div>
         <label class="field-label">Username</label>
-        <input id="authUsername" type="text" autocomplete="username" placeholder="e.g. hamza" />
+        <input id="authUsername" type="text" autocomplete="username" placeholder="e.g. alex" />
       </div>
       <div>
         <label class="field-label">Password</label>
@@ -812,6 +812,34 @@
           <h2 id="setupModalTitle">💵 Cycle Setup</h2>
           <button class="icon-btn" onclick="closeModal('setupModal')">✕</button>
         </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+          <div>
+            <label class="field-label">Cycle Start Day (1–28)</label>
+            <input id="setupCycleDay" type="number" min="1" max="28" />
+          </div>
+          <div>
+            <label class="field-label">Currency</label>
+            <input id="setupCurrency" type="text" maxlength="6" placeholder="USD" />
+          </div>
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+          <div>
+            <label class="field-label">Weekend Days</label>
+            <select id="setupWeekendRule" class="cat-select">
+              <option value="sat_sun">Sat &amp; Sun</option>
+              <option value="fri_sat">Fri &amp; Sat</option>
+              <option value="none">Exact Date Only</option>
+            </select>
+          </div>
+          <div>
+            <label class="field-label">If Payday is Weekend</label>
+            <select id="setupWeekendShift" class="cat-select">
+              <option value="none">Keep Exact Date</option>
+              <option value="previous">Prev Business Day</option>
+              <option value="next">Next Business Day</option>
+            </select>
+          </div>
+        </div>
         <div>
           <label class="field-label">Monthly Salary</label>
           <input id="setupSalaryInput" type="number" min="0" step="any" />
@@ -842,18 +870,27 @@
           <button class="icon-btn" onclick="closeModal('settingsModal')">✕</button>
         </div>
         <div>
-          <label class="field-label">Currency (e.g. EGP, USD, SAR, AED)</label>
+          <label class="field-label">Currency (e.g. USD, EUR, GBP, EGP, SAR)</label>
           <input id="setCurrency" type="text" maxlength="6" />
         </div>
         <div>
-          <label class="field-label">Salary Cycle Day (1 - 28)</label>
+          <label class="field-label">Salary Cycle Start Day (1 - 28)</label>
           <input id="setCycleDay" type="number" min="1" max="28" />
         </div>
         <div>
-          <label class="field-label">If Salary Day is Fri / Sat</label>
+          <label class="field-label">Weekend Calendar</label>
+          <select id="setWeekendRule" class="cat-select">
+            <option value="sat_sun">Saturday &amp; Sunday (Global Standard)</option>
+            <option value="fri_sat">Friday &amp; Saturday (Middle East)</option>
+            <option value="none">Exact Date Only (Ignore Weekends)</option>
+          </select>
+        </div>
+        <div>
+          <label class="field-label">If Start Day Hits a Weekend</label>
           <select id="setWeekendShift" class="cat-select">
-            <option value="previous">Preceding Thursday (Recommended)</option>
-            <option value="next">Following Sunday</option>
+            <option value="none">Keep Exact Calendar Date (No Shift)</option>
+            <option value="previous">Previous Business Day</option>
+            <option value="next">Following Business Day</option>
           </select>
         </div>
         <button class="primary-btn" onclick="saveSettings()">✅ Save Preferences</button>
@@ -1764,7 +1801,12 @@
     function closeModal(id) { document.getElementById(id).classList.remove("open"); }
 
     function openSetupModal() {
+      const s = appState.settings || {};
       document.getElementById("setupModalTitle").textContent = `💵 Setup — ${appState.selected_cycle.month_name}`;
+      document.getElementById("setupCycleDay").value = s.cycle_day || 1;
+      document.getElementById("setupCurrency").value = s.currency || "USD";
+      document.getElementById("setupWeekendRule").value = s.weekend_rule || "sat_sun";
+      document.getElementById("setupWeekendShift").value = s.weekend_shift || "none";
       document.getElementById("setupSalaryInput").value = appState.summary.salary;
       document.getElementById("setupFixedSavingInput").value = appState.summary.fixed_saving || 0;
       draftFixed = appState.summary.fixed_expenses
@@ -1822,11 +1864,19 @@
       if (isNaN(salary) || salary < 0) return;
       const fixed_saving = parseFloat(document.getElementById("setupFixedSavingInput").value || "0");
       if (isNaN(fixed_saving) || fixed_saving < 0) return;
+      const cycle_day = parseInt(document.getElementById("setupCycleDay").value || "1", 10);
+      const currency = document.getElementById("setupCurrency").value.trim().toUpperCase();
+      const weekend_rule = document.getElementById("setupWeekendRule").value;
+      const weekend_shift = document.getElementById("setupWeekendShift").value;
       try {
         appState = await api("/api/cycle/setup", {
           method: "POST",
           body: JSON.stringify({
             cycle_id: appState.selected_cycle.id,
+            cycle_day: isNaN(cycle_day) ? 1 : Math.min(28, Math.max(1, cycle_day)),
+            currency: currency || undefined,
+            weekend_rule,
+            weekend_shift,
             salary,
             fixed_saving,
             fixed_expenses: draftFixed
@@ -1843,7 +1893,8 @@
       const s = appState.settings;
       document.getElementById("setCurrency").value = s.currency;
       document.getElementById("setCycleDay").value = s.cycle_day;
-      document.getElementById("setWeekendShift").value = s.weekend_shift;
+      document.getElementById("setWeekendRule").value = s.weekend_rule || "sat_sun";
+      document.getElementById("setWeekendShift").value = s.weekend_shift || "none";
       document.getElementById("passwordSection").style.display = appState.is_standalone ? "flex" : "none";
       document.getElementById("settingsModal").classList.add("open");
     }
@@ -1855,6 +1906,7 @@
           body: JSON.stringify({
             currency: document.getElementById("setCurrency").value.trim(),
             cycle_day: parseInt(document.getElementById("setCycleDay").value, 10),
+            weekend_rule: document.getElementById("setWeekendRule").value,
             weekend_shift: document.getElementById("setWeekendShift").value
           })
         });

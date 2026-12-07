@@ -26,7 +26,7 @@ def _normalize_category(raw_cat: str, note: str) -> str:
 def parse_receipt_or_voice_with_gemini(
     data_bytes: bytes,
     mime_type: str,
-    currency: str = "EGP",
+    currency: str = "USD",
 ) -> Dict[str, Any]:
     """
     Use Gemini Multimodal API to extract a transaction from a receipt image or voice note.
@@ -144,6 +144,6 @@ def parse_receipt_or_voice_with_gemini(
 async def parse_receipt_or_voice_async(
     data_bytes: bytes,
     mime_type: str,
-    currency: str = "EGP",
+    currency: str = "USD",
 ) -> Dict[str, Any]:
     return await asyncio.to_thread(parse_receipt_or_voice_with_gemini, data_bytes, mime_type, currency)

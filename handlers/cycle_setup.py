@@ -1,11 +1,12 @@
 import logging
 import re
-from telegram import Update
+from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ContextTypes, ConversationHandler, CommandHandler, MessageHandler, CallbackQueryHandler, filters
-from config import WEEKEND_SHIFT, CYCLE_DAY
+from config import DEFAULT_CURRENCY, WEEKEND_RULE, WEEKEND_SHIFT, CYCLE_DAY
 from cycle_manager import get_active_cycle, format_date_human, get_month_name
 from database import (
     get_or_create_user_settings,
+    update_user_setting,
     get_or_create_cycle,
     update_cycle_salary,
     update_cycle_fixed_saving,
@@ -22,18 +23,21 @@ from keyboards import get_main_menu_keyboard, get_fixed_setup_keyboard
 logger = logging.getLogger(__name__)
 
 # Conversation states
-SALARY_INPUT, FIXED_SAVING_INPUT, FIXED_INPUT = range(3)
+SALARY_INPUT, FIXED_SAVING_INPUT, FIXED_INPUT, CYCLE_DAY_CHOICE = range(4)
 
-async def start_cycle_setup(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Initiates the cycle setup process."""
-    user = update.effective_user
-    settings = get_or_create_user_settings(user.id)
-    currency = settings.get("currency", "EGP")
+def _build_salary_prompt(user_id: int, context: ContextTypes.DEFAULT_TYPE):
+    settings = get_or_create_user_settings(user_id)
+    currency = settings.get("currency", DEFAULT_CURRENCY)
     shift_dir = settings.get("weekend_shift", WEEKEND_SHIFT)
-    cycle_day = settings.get("cycle_day", CYCLE_DAY)
+    cycle_day = int(settings.get("cycle_day", CYCLE_DAY))
+    weekend_rule = settings.get("weekend_rule", WEEKEND_RULE)
 
-    start_date, end_date, month_key = get_active_cycle(shift_direction=shift_dir, cycle_day=cycle_day)
-    cycle = get_or_create_cycle(user.id, month_key, start_date.isoformat(), end_date.isoformat())
+    start_date, end_date, month_key = get_active_cycle(
+        shift_direction=shift_dir,
+        cycle_day=cycle_day,
+        weekend_rule=weekend_rule,
+    )
+    cycle = get_or_create_cycle(user_id, month_key, start_date.isoformat(), end_date.isoformat())
     context.user_data['active_cycle_id'] = cycle['id']
 
     human_month = get_month_name(month_key)
@@ -42,18 +46,79 @@ async def start_cycle_setup(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     prompt = (
         f"🚀 *Salary Cycle Setup — {human_month}*\n"
-        f"📅 Cycle Period: `{start_str}` to `{end_str}`\n\n"
+        f"📆 Start Day: *Day {cycle_day}* (`{start_str}` → `{end_str}`)\n\n"
         f"Current Recorded Salary: *{cycle['salary']:,.2f} {currency}*\n\n"
-        f"💵 *Please send your salary received for this cycle* (e.g. `15000` or `12500.50`):\n"
-        f"_(Or send /cancel to keep current configuration)_"
+        f"💵 *Please send your salary received for this cycle* (e.g. `5000` or `4500.50`):\n"
+        f"_(Or tap below to change your cycle start day, or send /cancel)_"
     )
+    markup = InlineKeyboardMarkup([
+        [InlineKeyboardButton(f"📆 Change Start Day (Currently Day {cycle_day})", callback_data="setup_change_cday")]
+    ])
+    return prompt, markup
+
+async def start_cycle_setup(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Initiates the cycle setup process."""
+    user = update.effective_user
+    prompt, markup = _build_salary_prompt(user.id, context)
 
     if update.callback_query:
         await update.callback_query.answer()
-        await update.callback_query.edit_message_text(prompt, parse_mode="Markdown")
+        await update.callback_query.edit_message_text(prompt, reply_markup=markup, parse_mode="Markdown")
     else:
-        await update.message.reply_text(prompt, parse_mode="Markdown")
+        await update.message.reply_text(prompt, reply_markup=markup, parse_mode="Markdown")
 
+    return SALARY_INPUT
+
+async def start_change_cycle_day(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Lets the user pick or type a new cycle start day inside /newcycle."""
+    query = update.callback_query
+    await query.answer()
+    days = [1, 5, 10, 15, 20, 25, 28]
+    buttons = []
+    row = []
+    for d in days:
+        row.append(InlineKeyboardButton(f"Day {d}", callback_data=f"setup_cday_{d}"))
+        if len(row) == 4:
+            buttons.append(row)
+            row = []
+    if row:
+        buttons.append(row)
+    buttons.append([InlineKeyboardButton("🔙 Back to Salary", callback_data="setup_cday_back")])
+
+    await query.edit_message_text(
+        "📆 *Choose your Salary Cycle Start Day (1–28):*\n\n"
+        "Tap a preset day below or reply with any number from `1` to `28`:",
+        reply_markup=InlineKeyboardMarkup(buttons),
+        parse_mode="Markdown",
+    )
+    return CYCLE_DAY_CHOICE
+
+async def apply_setup_cycle_day(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Applies selected or typed cycle start day and returns to salary entry."""
+    user = update.effective_user
+    if update.callback_query:
+        query = update.callback_query
+        await query.answer()
+        data = query.data
+        if data != "setup_cday_back":
+            day = max(1, min(28, int(data.replace("setup_cday_", ""))))
+            update_user_setting(user.id, "cycle_day", day)
+        prompt, markup = _build_salary_prompt(user.id, context)
+        await query.edit_message_text(prompt, reply_markup=markup, parse_mode="Markdown")
+        return SALARY_INPUT
+
+    raw = update.message.text.strip()
+    try:
+        day = int(raw)
+        if not 1 <= day <= 28:
+            raise ValueError
+    except ValueError:
+        await update.message.reply_text("⚠️ Please enter a whole number from `1` to `28`:", parse_mode="Markdown")
+        return CYCLE_DAY_CHOICE
+
+    update_user_setting(user.id, "cycle_day", day)
+    prompt, markup = _build_salary_prompt(user.id, context)
+    await update.message.reply_text(prompt, reply_markup=markup, parse_mode="Markdown")
     return SALARY_INPUT
 
 async def process_salary_input(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -338,7 +403,12 @@ def get_cycle_setup_handler() -> ConversationHandler:
         ],
         states={
             SALARY_INPUT: [
+                CallbackQueryHandler(start_change_cycle_day, pattern="^setup_change_cday$"),
                 MessageHandler(filters.TEXT & ~filters.COMMAND, process_salary_input)
+            ],
+            CYCLE_DAY_CHOICE: [
+                CallbackQueryHandler(apply_setup_cycle_day, pattern="^setup_cday_"),
+                MessageHandler(filters.TEXT & ~filters.COMMAND, apply_setup_cycle_day)
             ],
             FIXED_SAVING_INPUT: [
                 MessageHandler(filters.TEXT & ~filters.COMMAND, process_fixed_saving_input)

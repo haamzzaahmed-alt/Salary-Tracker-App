@@ -10,7 +10,7 @@ from telegram.ext import (
     CallbackQueryHandler,
     filters,
 )
-from config import WEEKEND_SHIFT, CYCLE_DAY
+from config import DEFAULT_CURRENCY, WEEKEND_RULE, WEEKEND_SHIFT, CYCLE_DAY
 from cycle_manager import get_active_cycle, get_month_name
 from database import (
     get_or_create_user_settings,
@@ -40,11 +40,12 @@ def _progress_bar(pct: float, length: int = 10) -> str:
 
 def _format_savings_text_and_kb(user_id: int, banner: str = ""):
     settings = get_or_create_user_settings(user_id)
-    currency = settings.get("currency", "EGP")
+    currency = settings.get("currency", DEFAULT_CURRENCY)
     shift_dir = settings.get("weekend_shift", WEEKEND_SHIFT)
     cycle_day = int(settings.get("cycle_day", CYCLE_DAY))
+    weekend_rule = settings.get("weekend_rule", WEEKEND_RULE)
 
-    start_date, end_date, month_key = get_active_cycle(shift_direction=shift_dir, cycle_day=cycle_day)
+    start_date, end_date, month_key = get_active_cycle(shift_direction=shift_dir, cycle_day=cycle_day, weekend_rule=weekend_rule)
     active_cycle = get_or_create_cycle(user_id, month_key, start_date.isoformat(), end_date.isoformat())
     active_summary = get_cycle_summary(active_cycle["id"])
     active_rem = float(active_summary.get("remaining_balance", 0.0))
@@ -162,9 +163,10 @@ async def handle_savings_callbacks(update: Update, context: ContextTypes.DEFAULT
     data = query.data
     user = update.effective_user
     settings = get_or_create_user_settings(user.id)
-    currency = settings.get("currency", "EGP")
+    currency = settings.get("currency", DEFAULT_CURRENCY)
     shift_dir = settings.get("weekend_shift", WEEKEND_SHIFT)
     cycle_day = int(settings.get("cycle_day", CYCLE_DAY))
+    weekend_rule = settings.get("weekend_rule", WEEKEND_RULE)
 
     if data.startswith("sav_collect_cur_"):
         cid = int(data.replace("sav_collect_cur_", ""))
@@ -180,7 +182,7 @@ async def handle_savings_callbacks(update: Update, context: ContextTypes.DEFAULT
         return
 
     if data == "sav_collect_past":
-        start_date, end_date, month_key = get_active_cycle(shift_direction=shift_dir, cycle_day=cycle_day)
+        start_date, end_date, month_key = get_active_cycle(shift_direction=shift_dir, cycle_day=cycle_day, weekend_rule=weekend_rule)
         active_cycle = get_or_create_cycle(user.id, month_key, start_date.isoformat(), end_date.isoformat())
         res = collect_all_months_savings(user.id, exclude_cycle_id=active_cycle["id"])
         if res["collected_count"] == 0:
@@ -277,10 +279,11 @@ async def process_sav_amount_note(update: Update, context: ContextTypes.DEFAULT_
     note = m.group(2).strip() or ("Savings deposit" if flow_type == "deposit" else "Savings withdrawal")
 
     settings = get_or_create_user_settings(user.id)
-    currency = settings.get("currency", "EGP")
+    currency = settings.get("currency", DEFAULT_CURRENCY)
     shift_dir = settings.get("weekend_shift", WEEKEND_SHIFT)
     cycle_day = int(settings.get("cycle_day", CYCLE_DAY))
-    start_date, end_date, month_key = get_active_cycle(shift_direction=shift_dir, cycle_day=cycle_day)
+    weekend_rule = settings.get("weekend_rule", WEEKEND_RULE)
+    start_date, end_date, month_key = get_active_cycle(shift_direction=shift_dir, cycle_day=cycle_day, weekend_rule=weekend_rule)
     active_cycle = get_or_create_cycle(user.id, month_key, start_date.isoformat(), end_date.isoformat())
 
     if flow_type == "withdraw":
