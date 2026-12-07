@@ -26,7 +26,11 @@ WEB_APP_SECRET = os.getenv("WEB_APP_SECRET", "").strip()
 
 # Financial & Cycle Defaults
 DEFAULT_CURRENCY = os.getenv("DEFAULT_CURRENCY", "USD")
+DEFAULT_LANGUAGE = os.getenv("DEFAULT_LANGUAGE", "en").strip().lower() or "en"
 CYCLE_DAY = int(os.getenv("CYCLE_DAY", "1"))
+
+# Separate Owner / Admin Dashboard Password (for /admin route)
+ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "").strip()
 
 # Weekend adjustment settings:
 # WEEKEND_RULE: 'none' (exact calendar date), 'sat_sun' (Saturday & Sunday), 'fri_sat' (Friday & Saturday)

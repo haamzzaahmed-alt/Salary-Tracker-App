@@ -54,6 +54,12 @@ A full-stack personal finance assistant designed around **customizable monthly s
    - **📈 6-Month Trend Chart**: Compare Salary, Total Spent, and Total Saved across cycles.
    - **📜 Detailed Statement & 📥 CSV Export**: Filter by Expense, Credit, Card, Cash, or ATM transfers, and export any cycle to CSV.
 
+10. **🌍 English & Arabic (RTL), Account Switcher, Custom Workspace, Guided Tour & Ask AI**
+   - **Account Switcher (`👥`)**: Save multiple accounts on one device and switch between them in 1 tap.
+   - **Language Selection**: Full **English** and **العربية (RTL)** UI switching.
+   - **Workspace Customization & 5-Step Tour**: Every user can choose visible tabs and features at startup, followed by an interactive explanation tour.
+   - **✨ Ask AI & Feedback Notes + Separate `/admin` Owner Dashboard**: Ask AI explains any tab and automatically saves user edit/feature requests and bug reports into PostgreSQL/SQLite for review at `/admin` (protected by `ADMIN_PASSWORD`).
+
 ---
 
 ## 🚀 Quick Setup
@@ -68,9 +74,11 @@ See [HOSTING_GUIDE.md](HOSTING_GUIDE.md) for the full 2-minute Vercel + Neon set
    WEB_APP_SECRET=change-this-to-a-long-random-secret
    DATABASE_URL=                  # Optional PostgreSQL URL; leave empty for local SQLite
    DEFAULT_CURRENCY=USD
+   DEFAULT_LANGUAGE=en
    CYCLE_DAY=1
    WEEKEND_RULE=sat_sun
    WEEKEND_SHIFT=none
+   ADMIN_PASSWORD=your-secret-admin-password
    NOTIFICATION_HOUR=9
    NOTIFICATION_MINUTE=0
 
@@ -131,6 +139,7 @@ salary_tracker_bot/
 │   └── settings.py          # Currency, cycle day, weekend shift & alert time
 ├── static/
 │   ├── index.html           # Mobile-first Web App / PWA / Telegram Mini App UI
+│   ├── admin.html           # Separate Owner Dashboard (/admin) for online users & feedback
 │   ├── manifest.json        # PWA manifest
 │   ├── sw.js                # Service worker
 │   └── icon.svg             # App icon

@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Owner Dashboard — Salary Tracker Admin</title>
+  <style>
+    :root {
+      --bg: #0b0e17;
+      --surface: #141927;
+      --surface2: #1b2236;
+      --border: #26304a;
+      --text: #f3f5fa;
+      --muted: #8b96b2;
+      --green: #3ddc97;
+      --red: #ff5c6c;
+      --amber: #ffb86c;
+      --cyan: #5ce1e6;
+      --purple: #9d7dff;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: var(--bg); color: var(--text); min-height: 100vh; padding: 20px 16px 40px; }
+    .container { max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+    header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
+    h1 { font-size: 20px; font-weight: 800; display: flex; align-items: center; gap: 10px; }
+    .muted { color: var(--muted); font-size: 13px; }
+    .btn {
+      background: var(--surface2); color: var(--text); border: 1px solid var(--border);
+      padding: 8px 14px; border-radius: 10px; font-size: 13px; font-weight: 600; cursor: pointer;
+    }
+    .btn:hover { border-color: var(--purple); }
+    .btn-primary {
+      background: linear-gradient(135deg, #6c5ce7, #9d7dff); color: #fff; border: none;
+      padding: 11px 16px; border-radius: 12px; font-size: 14px; font-weight: 700; cursor: pointer;
+    }
+    .card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 16px;
+    }
+    .login-box { max-width: 420px; margin: 60px auto; display: flex; flex-direction: column; gap: 12px; }
+    input, select {
+      width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--border);
+      border-radius: 10px; padding: 10px 12px; font-size: 14px;
+    }
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; }
+    .kpi {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 14px 16px;
+    }
+    .kpi label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.6px; display: block; }
+    .kpi strong { font-size: 26px; font-weight: 800; display: block; margin-top: 6px; }
+    .kpi small { font-size: 11px; color: var(--muted); display: block; margin-top: 4px; }
+    .dot {
+      display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--green);
+      box-shadow: 0 0 8px var(--green); margin-right: 6px;
+    }
+    .dot.offline { background: #58637e; box-shadow: none; }
+    .chip-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .chip {
+      background: var(--bg); border: 1px solid var(--border); color: var(--muted);
+      padding: 6px 12px; border-radius: 999px; font-size: 12px; cursor: pointer;
+    }
+    .chip.active { background: var(--purple); color: #fff; border-color: var(--purple); font-weight: 600; }
+    .badge {
+      display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700;
+      text-transform: uppercase;
+    }
+    .badge-feature { background: rgba(92, 225, 230, 0.16); color: var(--cyan); }
+    .badge-bug { background: rgba(255, 92, 108, 0.16); color: var(--red); }
+    .badge-feedback { background: rgba(157, 125, 255, 0.18); color: var(--purple); }
+    .badge-question { background: rgba(255, 184, 108, 0.16); color: var(--amber); }
+    .badge-open { background: rgba(255, 184, 108, 0.18); color: var(--amber); }
+    .badge-reviewed { background: rgba(92, 225, 230, 0.18); color: var(--cyan); }
+    .badge-done { background: rgba(61, 220, 151, 0.18); color: var(--green); }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid rgba(255,255,255,0.06); vertical-align: top; }
+    th { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; }
+    .table-wrap { overflow-x: auto; }
+    .feedback-card {
+      background: var(--surface2); border: 1px solid var(--border); border-radius: 12px;
+      padding: 12px 14px; display: flex; flex-direction: column; gap: 8px;
+    }
+    .err {
+      background: rgba(255, 92, 108, 0.14); border: 1px solid rgba(255, 92, 108, 0.4);
+      color: #ffb8c0; padding: 10px 12px; border-radius: 10px; font-size: 13px; display: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="loginView" class="card login-box">
+    <h1>🛡️ Owner Admin Dashboard</h1>
+    <p class="muted">Separate private control panel for monitoring live users, registered accounts, and AI-collected user feedback.</p>
+    <div id="loginErr" class="err"></div>
+    <input id="adminPw" type="password" placeholder="Enter ADMIN_PASSWORD" onkeydown="if(event.key==='Enter') adminLogin()" />
+    <button class="btn-primary" onclick="adminLogin()">Unlock Dashboard</button>
+    <p class="muted" style="font-size:11px; line-height:1.5;">
+      Set <code>ADMIN_PASSWORD</code> in your <code>.env</code> or hosting Environment Variables (e.g. Vercel) to protect this route.
+    </p>
+  </div>
+
+  <div id="dashView" class="container" style="display:none;">
+    <header>
+      <div>
+        <h1>🛡️ Salary Tracker — Owner Dashboard</h1>
+        <span class="muted" id="lastRefreshLabel">Live monitor</span>
+      </div>
+      <div class="chip-row">
+        <a href="/" class="btn" style="text-decoration:none;">← User App</a>
+        <button class="btn" onclick="loadOverview()">🔄 Refresh Now</button>
+        <button class="btn" style="color:var(--red)" onclick="adminLogout()">Sign Out</button>
+      </div>
+    </header>
+
+    <div class="kpi-grid">
+      <div class="kpi">
+        <label>Online Now</label>
+        <strong id="kpiOnline" style="color:var(--green)">0</strong>
+        <small>Active within last <span id="kpiWindow">5</span> min</small>
+      </div>
+      <div class="kpi">
+        <label>Total Users</label>
+        <strong id="kpiTotalUsers" style="color:var(--cyan)">0</strong>
+        <small id="kpiUserBreakdown">0 Web · 0 Telegram</small>
+      </div>
+      <div class="kpi">
+        <label>Active (24h)</label>
+        <strong id="kpiActive24h" style="color:var(--purple)">0</strong>
+        <small id="kpiCyclesTx">0 cycles · 0 tx</small>
+      </div>
+      <div class="kpi">
+        <label>Open Feedback Notes</label>
+        <strong id="kpiOpenFb" style="color:var(--amber)">0</strong>
+        <small id="kpiTotalFb">0 total logged by AI</small>
+      </div>
+    </div>
+
+    <div class="card" style="display:flex; flex-direction:column; gap:12px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+        <h2 style="font-size:16px;">📝 User Feedback, Requests &amp; Issues (from Ask AI)</h2>
+        <div class="chip-row">
+          <button class="chip active" onclick="setFbFilter('all', this)">All</button>
+          <button class="chip" onclick="setFbFilter('open', this)">Open</button>
+          <button class="chip" onclick="setFbFilter('reviewed', this)">Reviewed</button>
+          <button class="chip" onclick="setFbFilter('done', this)">Done</button>
+        </div>
+      </div>
+      <div id="feedbackList" style="display:flex; flex-direction:column; gap:10px;"></div>
+    </div>
+
+    <div class="card" style="display:flex; flex-direction:column; gap:12px;">
+      <h2 style="font-size:16px;">👥 Registered Users &amp; Live Presence</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Status</th>
+              <th>User</th>
+              <th>Type</th>
+              <th>Lang</th>
+              <th>Currency / Start</th>
+              <th>Activity</th>
+              <th>Last Seen (UTC)</th>
+            </tr>
+          </thead>
+          <tbody id="usersTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const ADMIN_KEY = "salary_tracker_admin_tok_v1";
+    let adminData = null;
+    let fbFilter = "all";
+    let autoTimer = null;
+
+    function getAdminTok() { return localStorage.getItem(ADMIN_KEY) || ""; }
+    function setAdminTok(t) { localStorage.setItem(ADMIN_KEY, t); }
+    function clearAdminTok() { localStorage.removeItem(ADMIN_KEY); }
+
+    function esc(s) {
+      return String(s || "").replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+    }
+
+    async function adminApi(path, opts = {}) {
+      const headers = { "Content-Type": "application/json", ...(opts.headers || {}) };
+      const tok = getAdminTok();
+      if (tok) headers["Authorization"] = "Bearer " + tok;
+      const res = await fetch(path, { ...opts, headers });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (res.status === 401 && path !== "/api/admin/login") {
+          clearAdminTok();
+          showLogin(data.error || "Session expired");
+        }
+        throw new Error(data.error || "Request failed");
+      }
+      return data;
+    }
+
+    function showLogin(msg = "") {
+      if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
+      document.getElementById("loginView").style.display = "flex";
+      document.getElementById("dashView").style.display = "none";
+      const err = document.getElementById("loginErr");
+      if (msg) { err.textContent = msg; err.style.display = "block"; }
+      else err.style.display = "none";
+    }
+
+    async function adminLogin() {
+      const pw = document.getElementById("adminPw").value;
+      try {
+        const res = await adminApi("/api/admin/login", {
+          method: "POST",
+          body: JSON.stringify({ password: pw })
+        });
+        setAdminTok(res.token);
+        document.getElementById("adminPw").value = "";
+        await loadOverview();
+      } catch (e) {
+        showLogin(e.message);
+      }
+    }
+
+    function adminLogout() {
+      clearAdminTok();
+      showLogin();
+    }
+
+    function setFbFilter(f, el) {
+      fbFilter = f;
+      document.querySelectorAll(".chip").forEach(c => c.classList.remove("active"));
+      if (el) el.classList.add("active");
+      renderOverview();
+    }
+
+    async function setFeedbackStatus(id, status) {
+      try {
+        adminData = await adminApi("/api/admin/feedback", {
+          method: "POST",
+          body: JSON.stringify({ feedback_id: id, status })
+        });
+        renderOverview();
+      } catch (e) {
+        alert(e.message);
+      }
+    }
+
+    async function loadOverview() {
+      try {
+        adminData = await adminApi("/api/admin/overview");
+        document.getElementById("loginView").style.display = "none";
+        document.getElementById("dashView").style.display = "flex";
+        document.getElementById("lastRefreshLabel").textContent = "Updated at " + new Date().toLocaleTimeString();
+        renderOverview();
+        if (!autoTimer) autoTimer = setInterval(loadOverview, 30000);
+      } catch (e) {
+        if (!getAdminTok()) showLogin();
+      }
+    }
+
+    function renderOverview() {
+      if (!adminData) return;
+      document.getElementById("kpiOnline").textContent = adminData.online_now_count;
+      document.getElementById("kpiWindow").textContent = adminData.online_window_minutes || 5;
+      document.getElementById("kpiTotalUsers").textContent = adminData.total_users;
+      document.getElementById("kpiUserBreakdown").textContent = `${adminData.web_users_count} Web · ${adminData.telegram_users_count} Telegram`;
+      document.getElementById("kpiActive24h").textContent = adminData.active_24h_count;
+      document.getElementById("kpiCyclesTx").textContent = `${adminData.total_cycles} cycles · ${adminData.total_transactions} transactions`;
+      document.getElementById("kpiOpenFb").textContent = adminData.open_feedback_count;
+      document.getElementById("kpiTotalFb").textContent = `${adminData.total_feedback_count} total logged by AI`;
+
+      const fbItems = (adminData.feedback || []).filter(f => fbFilter === "all" || f.status === fbFilter);
+      const fbEl = document.getElementById("feedbackList");
+      fbEl.innerHTML = fbItems.length ? fbItems.map(f => `
+        <div class="feedback-card">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <div class="chip-row">
+              <span class="badge badge-${esc(f.category)}">${esc(f.category)}</span>
+              <span class="badge badge-${esc(f.status)}">${esc(f.status)}</span>
+              <strong>${esc(f.username)}</strong>
+              <span class="muted">on tab: <code>${esc(f.tab_context)}</code></span>
+            </div>
+            <span class="muted" style="font-size:11px;">${esc(f.created_at)}</span>
+          </div>
+          <div style="font-size:13px;"><strong>User wrote:</strong> ${esc(f.user_message)}</div>
+          ${f.ai_note ? `<div class="muted" style="font-size:12px;"><strong>AI Note:</strong> ${esc(f.ai_note)}</div>` : ""}
+          <div class="chip-row">
+            <button class="btn" style="padding:4px 10px; font-size:11px;" onclick="setFeedbackStatus(${f.id}, 'reviewed')">👀 Mark Reviewed</button>
+            <button class="btn" style="padding:4px 10px; font-size:11px; color:var(--green);" onclick="setFeedbackStatus(${f.id}, 'done')">✅ Mark Done</button>
+            <button class="btn" style="padding:4px 10px; font-size:11px;" onclick="setFeedbackStatus(${f.id}, 'open')">↺ Reopen</button>
+          </div>
+        </div>
+      `).join("") : `<div class="muted" style="padding:14px 0;">No feedback items matching this filter yet.</div>`;
+
+      const rows = adminData.users || [];
+      document.getElementById("usersTableBody").innerHTML = rows.length ? rows.map(u => `
+        <tr>
+          <td><span class="dot ${u.is_online ? "" : "offline"}"></span>${u.is_online ? "Online" : "Offline"}</td>
+          <td><strong>${esc(u.username)}</strong></td>
+          <td>${esc(u.account_type)}</td>
+          <td>${esc((u.language || "en").toUpperCase())}</td>
+          <td>${esc(u.currency)} · Day ${u.cycle_day}</td>
+          <td>${u.cycles_count} cycles · ${u.transactions_count} tx</td>
+          <td class="muted">${esc(u.last_seen_at)}</td>
+        </tr>
+      `).join("") : `<tr><td colspan="7" class="muted">No users registered yet.</td></tr>`;
+    }
+
+    if (getAdminTok()) loadOverview();
+    else showLogin();
+  </script>
+</body>
+</html>

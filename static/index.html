@@ -498,15 +498,79 @@
     }
     .empty-msg { text-align: center; color: var(--muted); font-size: 12px; padding: 16px 0; }
     .divider { border-top: 1px solid var(--border); margin: 4px 0; }
+
+    /* Account switcher, Ask AI button, Customization & Tour */
+    .account-switch-btn {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: rgba(157, 125, 255, 0.12); border: 1px solid rgba(157, 125, 255, 0.35);
+      color: var(--text); border-radius: 12px; padding: 5px 10px;
+      font-size: 14px; font-weight: 700; cursor: pointer; max-width: 195px;
+    }
+    .account-switch-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .lang-pill-bar { display: flex; justify-content: flex-end; gap: 6px; margin-bottom: 4px; }
+    .fab-ai {
+      position: fixed; bottom: 76px; right: 16px; z-index: 80;
+      background: linear-gradient(135deg, #6c5ce7, #5ce1e6);
+      color: #09101c; border: none; border-radius: 999px;
+      padding: 10px 14px; font-size: 12px; font-weight: 800;
+      box-shadow: 0 8px 22px rgba(92, 225, 230, 0.32);
+      cursor: pointer; display: flex; align-items: center; gap: 6px;
+    }
+    [dir="rtl"] .fab-ai { right: auto; left: 16px; }
+    @media (min-width: 540px) {
+      .fab-ai { position: absolute; bottom: 76px; right: 16px; }
+      [dir="rtl"] .fab-ai { right: auto; left: 16px; }
+    }
+    .custom-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .toggle-card {
+      background: var(--bg); border: 1px solid var(--border); border-radius: 12px;
+      padding: 10px; text-align: start; color: var(--muted); cursor: pointer;
+      display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600;
+    }
+    .toggle-card.active {
+      background: rgba(157, 125, 255, 0.16); border-color: var(--purple); color: var(--text);
+    }
+    .toggle-card.locked { opacity: 0.78; cursor: default; }
+    .account-row {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      background: var(--bg); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px;
+    }
+    .account-row.active { border-color: var(--green); background: rgba(61, 220, 151, 0.08); }
+    .ai-answer-box {
+      background: var(--bg); border: 1px solid var(--border); border-radius: 12px;
+      padding: 12px; font-size: 13px; line-height: 1.55; white-space: pre-line;
+      max-height: 230px; overflow-y: auto;
+    }
+    .tour-card {
+      width: 100%; max-width: 440px; margin: auto;
+      background: linear-gradient(155deg, #1b2238, #141927);
+      border: 1px solid rgba(157, 125, 255, 0.5); border-radius: 20px; padding: 20px;
+      display: flex; flex-direction: column; gap: 12px; box-shadow: 0 20px 50px rgba(0,0,0,0.65);
+    }
+    .tour-step-pill {
+      display: inline-block; align-self: flex-start;
+      background: rgba(157, 125, 255, 0.18); color: var(--purple);
+      padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 700;
+    }
+    [dir="rtl"] body, [dir="rtl"] input, [dir="rtl"] select, [dir="rtl"] textarea { text-align: right; }
   </style>
 </head>
 <body>
   <div class="app-shell">
     <!-- STANDALONE LOGIN / REGISTER SCREEN -->
     <div id="authView" class="auth-screen" style="display:none;">
+      <div class="lang-pill-bar">
+        <button class="chip" id="authLangEn" onclick="setGuestLanguage('en')">English</button>
+        <button class="chip" id="authLangAr" onclick="setGuestLanguage('ar')">العربية</button>
+      </div>
       <div class="auth-logo">💼</div>
-      <h1>Salary Tracker</h1>
-      <p class="subtitle">Track your monthly salary cycle, fixed expenses, daily spending, and remaining balance from anywhere.</p>
+      <h1 id="authAppTitle">Salary Tracker</h1>
+      <p id="authSubtitle" class="subtitle">Track your monthly salary cycle, fixed expenses, daily spending, and remaining balance from anywhere.</p>
+
+      <div id="savedAccountsAuthBox" style="display:none; flex-direction:column; gap:6px; background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:10px;">
+        <span id="savedAccountsAuthLabel" style="font-size:11px; color:var(--muted); font-weight:600;">Saved accounts on this device:</span>
+        <div id="savedAccountsAuthChips" class="chip-group"></div>
+      </div>
 
       <div class="auth-tabs">
         <button id="tabLoginBtn" class="auth-tab active" onclick="setAuthMode('login')">Sign In</button>
@@ -516,15 +580,15 @@
       <div id="authError" class="auth-error"></div>
 
       <div>
-        <label class="field-label">Username</label>
+        <label id="lblAuthUser" class="field-label">Username</label>
         <input id="authUsername" type="text" autocomplete="username" placeholder="e.g. alex" />
       </div>
       <div>
-        <label class="field-label">Password</label>
+        <label id="lblAuthPass" class="field-label">Password</label>
         <input id="authPassword" type="password" autocomplete="current-password" placeholder="At least 4 characters" onkeydown="if(event.key==='Enter' && authMode==='login') submitAuth()" />
       </div>
       <div id="confirmPwGroup" style="display:none;">
-        <label class="field-label">Confirm Password</label>
+        <label id="lblAuthConfirm" class="field-label">Confirm Password</label>
         <input id="authPasswordConfirm" type="password" autocomplete="new-password" placeholder="Re-enter password" onkeydown="if(event.key==='Enter') submitAuth()" />
       </div>
 
@@ -535,11 +599,16 @@
     <div id="appView" style="display:none; flex-direction:column; flex:1;">
       <header>
         <div class="brand">
-          <h1 id="headerBrandTitle">💼 Salary Tracker</h1>
+          <button id="accountSwitchBtn" class="account-switch-btn" onclick="openAccountSwitcher()" title="Switch Account">
+            <span>👥</span>
+            <span id="headerBrandTitle">Salary Tracker</span>
+            <span style="font-size:10px; opacity:0.8;">▾</span>
+          </button>
           <small id="cycleRangeLabel">Loading...</small>
         </div>
         <div class="header-actions">
           <select id="monthSelect" class="month-select" onchange="switchMonth(this.value)"></select>
+          <button id="langToggleBtn" class="icon-btn" onclick="toggleLanguageQuick()" title="Language">🌐 AR</button>
           <button class="icon-btn" onclick="openSetupModal()" title="Cycle & Fixed Setup">💵</button>
           <button class="icon-btn" onclick="openSettingsModal()" title="Settings">⚙️</button>
         </div>
@@ -558,14 +627,14 @@
 
           <div class="balance-card">
             <div class="balance-top">
-              <span>REMAINING BALANCE</span>
+              <span id="lblRemBalance">REMAINING BALANCE</span>
               <span class="cycle-pill" id="daysLeftPill">...</span>
             </div>
             <div id="balanceDisplay" class="balance-amount positive">0</div>
             <div class="safe-daily" id="safeDailyDisplay"></div>
-            <div class="wallet-split">
-              <div class="wallet-pill"><span>💳 Card</span><strong id="cardBalanceVal" style="color:var(--cyan)">0</strong></div>
-              <div class="wallet-pill"><span>💵 Cash</span><strong id="cashBalanceVal" style="color:var(--green)">0</strong></div>
+            <div class="wallet-split" data-widget="card_cash">
+              <div class="wallet-pill"><span id="lblHomeCard">💳 Card</span><strong id="cardBalanceVal" style="color:var(--cyan)">0</strong></div>
+              <div class="wallet-pill"><span id="lblHomeCash">💵 Cash</span><strong id="cashBalanceVal" style="color:var(--green)">0</strong></div>
             </div>
             <div class="home-save-row">
               <span id="homeSavedLine" style="font-size:11px; color:var(--green);"></span>
@@ -573,28 +642,30 @@
             </div>
 
             <div class="stats-grid">
-              <div class="stat-box"><span>Salary</span><strong id="statSalary" style="color:var(--cyan)">0</strong></div>
-              <div class="stat-box"><span>Fixed</span><strong id="statFixed" style="color:var(--purple)">0</strong></div>
-              <div class="stat-box"><span>Credits</span><strong id="statCredits" style="color:var(--green)">0</strong></div>
-              <div class="stat-box"><span>Total Spent</span><strong id="statSpent" style="color:var(--red)">0</strong></div>
+              <div class="stat-box"><span id="lblStatSalary">Salary</span><strong id="statSalary" style="color:var(--cyan)">0</strong></div>
+              <div class="stat-box"><span id="lblStatFixed">Fixed</span><strong id="statFixed" style="color:var(--purple)">0</strong></div>
+              <div class="stat-box"><span id="lblStatCredits">Credits</span><strong id="statCredits" style="color:var(--green)">0</strong></div>
+              <div class="stat-box"><span id="lblStatSpent">Total Spent</span><strong id="statSpent" style="color:var(--red)">0</strong></div>
             </div>
           </div>
 
           <div class="card">
             <div class="card-title">
-              <span>⚡ Quick Log</span>
+              <span id="lblQuickLog">⚡ Quick Log</span>
               <div style="display:flex; align-items:center; gap:6px;">
                 <span id="autoBadge" class="auto-hint">Auto-category ready</span>
-                <button class="icon-btn" style="padding:4px 8px; font-size:11px" onclick="document.getElementById('receiptFileInput').click()" title="Scan Receipt Photo">📷 Scan</button>
-                <input id="receiptFileInput" type="file" accept="image/*" style="display:none" onchange="handleReceiptUpload(this)" />
+                <span id="receiptScanWrap" data-widget="receipt_scan">
+                  <button id="btnScanReceipt" class="icon-btn" style="padding:4px 8px; font-size:11px" onclick="document.getElementById('receiptFileInput').click()" title="Scan Receipt Photo">📷 Scan</button>
+                  <input id="receiptFileInput" type="file" accept="image/*" style="display:none" onchange="handleReceiptUpload(this)" />
+                </span>
               </div>
             </div>
             <div class="type-toggle" style="grid-template-columns: 1fr 1fr 1fr;">
               <button id="btnTypeExpense" class="type-btn active expense" onclick="setEntryType('expense')">➖ Expense</button>
               <button id="btnTypeCredit" class="type-btn credit" onclick="setEntryType('credit')">➕ Credit</button>
-              <button id="btnTypeTransfer" class="type-btn" onclick="setEntryType('transfer')">🔄 ATM</button>
+              <button id="btnTypeTransfer" class="type-btn" data-widget="card_cash" onclick="setEntryType('transfer')">🔄 ATM</button>
             </div>
-            <div id="paymentMethodRow" class="method-toggle">
+            <div id="paymentMethodRow" class="method-toggle" data-widget="card_cash">
               <button id="btnMethodCard" class="method-btn active card" onclick="setPaymentMethod('card')">💳 Card / Bank</button>
               <button id="btnMethodCash" class="method-btn" onclick="setPaymentMethod('cash')">💵 Cash Money</button>
             </div>
@@ -623,12 +694,12 @@
             <button id="btnSaveEntry" class="primary-btn" onclick="addEntry()">Save &amp; Update Balance</button>
           </div>
 
-          <div id="homeBudgetAlerts" style="display:none; background:rgba(255,184,108,0.12); border:1px solid rgba(255,184,108,0.45); border-radius:14px; padding:10px 12px; font-size:12px; color:#ffe0b2;"></div>
+          <div id="homeBudgetAlerts" data-widget="budgets" style="display:none; background:rgba(255,184,108,0.12); border:1px solid rgba(255,184,108,0.45); border-radius:14px; padding:10px 12px; font-size:12px; color:#ffe0b2;"></div>
 
           <div class="card">
             <div class="card-title">
-              <span>🕒 Recent Activity</span>
-              <span style="font-size:11px; color:var(--muted); cursor:pointer" onclick="switchTab('statement')">See all →</span>
+              <span id="lblRecentActivity">🕒 Recent Activity</span>
+              <span id="lblSeeAll" style="font-size:11px; color:var(--muted); cursor:pointer" onclick="switchTab('statement')">See all →</span>
             </div>
             <div id="recentList" class="tx-list"></div>
           </div>
@@ -638,9 +709,9 @@
         <section id="tab-dashboard" class="tab-pane">
           <div id="highestCatCard" class="spotlight"></div>
 
-          <div class="card">
+          <div id="dashAiSummaryCard" class="card" data-widget="ai_summary">
             <div class="card-title">
-              <span>🤖 AI Financial Summary</span>
+              <span id="lblAiSummaryTitle">🤖 AI Financial Summary</span>
               <button id="aiSummaryBtn" class="icon-btn" style="padding:5px 10px; font-size:11px" onclick="loadAiSummary()">✨ Analyze</button>
             </div>
             <div id="aiSummaryBody" style="font-size:13px; color:var(--muted); line-height:1.55; white-space:pre-line;">
@@ -648,8 +719,8 @@
             </div>
           </div>
 
-          <div class="card">
-            <div class="card-title"><span>💳 Card vs 💵 Cash Wallet</span></div>
+          <div id="dashCardCashCard" class="card" data-widget="card_cash">
+            <div class="card-title"><span id="lblDashWalletTitle">💳 Card vs 💵 Cash Wallet</span></div>
             <div class="wallet-split" style="margin-top:0;">
               <div class="wallet-pill"><span>💳 Card Balance</span><strong id="dashCardBal" style="color:var(--cyan)">0</strong></div>
               <div class="wallet-pill"><span>💵 Cash Balance</span><strong id="dashCashBal" style="color:var(--green)">0</strong></div>
@@ -660,11 +731,11 @@
 
           <div class="card">
             <div class="card-title">
-              <span>📊 Expense Breakdown</span>
+              <span id="lblExpenseBreakdown">📊 Expense Breakdown</span>
               <div style="display:flex; gap:5px; align-items:center;">
                 <button id="btnChartAll" class="chip active" style="padding:3px 8px; font-size:10px" onclick="setChartMode('all')">All</button>
                 <button id="btnChartDaily" class="chip" style="padding:3px 8px; font-size:10px" onclick="setChartMode('daily')">Daily</button>
-                <button class="icon-btn" style="padding:4px 8px; font-size:11px" onclick="openBudgetModal()">🎯 Caps</button>
+                <button id="dashCapsBtn" data-widget="budgets" class="icon-btn" style="padding:4px 8px; font-size:11px" onclick="openBudgetModal()">🎯 Caps</button>
               </div>
             </div>
             <div class="chart-wrap">
@@ -673,31 +744,31 @@
             </div>
           </div>
 
-          <div class="card">
-            <div class="card-title"><span>📈 6-Month Trend (Salary · Spent · Saved)</span></div>
+          <div id="dashTrendsCard" class="card" data-widget="trends">
+            <div class="card-title"><span id="lblTrendTitle">📈 6-Month Trend (Salary · Spent · Saved)</span></div>
             <div id="trendChartContainer" style="width:100%; overflow-x:auto;"></div>
           </div>
 
-          <div class="card">
+          <div id="dashInstallmentsCard" class="card" data-widget="installments">
             <div class="card-title">
-              <span>📆 Installments &amp; Countdown</span>
+              <span id="lblInstallmentsTitle">📆 Installments &amp; Countdown</span>
               <button class="icon-btn" style="padding:4px 8px; font-size:11px" onclick="openInstallmentModal()">➕ Add</button>
             </div>
             <div id="installmentsList" class="tx-list"></div>
           </div>
 
-          <div class="card">
+          <div id="dashIousCard" class="card" data-widget="ious">
             <div class="card-title">
-              <span>🤝 Lent &amp; Borrowed (IOUs)</span>
+              <span id="lblIousTitle">🤝 Lent &amp; Borrowed (IOUs)</span>
               <button class="icon-btn" style="padding:4px 8px; font-size:11px" onclick="openIouModal()">➕ Add</button>
             </div>
             <div id="iouSummaryLine" style="font-size:11px; color:var(--muted); margin-bottom:8px;"></div>
             <div id="iousList" class="tx-list"></div>
           </div>
 
-          <div class="card">
+          <div id="dashFixedCard" class="card" data-widget="fixed_expenses">
             <div class="card-title">
-              <span>🔒 Fixed Expenses</span>
+              <span id="lblFixedTitle">🔒 Fixed Expenses</span>
               <button class="icon-btn" style="padding:4px 8px; font-size:11px" onclick="openSetupModal()">Edit</button>
             </div>
             <div id="dashboardFixedList" class="tx-list"></div>
@@ -797,11 +868,13 @@
         <button onclick="undoLast()">❌ Undo</button>
       </div>
 
+      <button id="askAiFab" class="fab-ai" onclick="openAskAiModal()">✨ <span id="lblAskAiBtn">Ask AI</span></button>
+
       <nav class="bottom-nav">
-        <button class="nav-btn active" data-tab="home" onclick="switchTab('home')"><span class="ico">🏠</span>Home</button>
-        <button class="nav-btn" data-tab="dashboard" onclick="switchTab('dashboard')"><span class="ico">📊</span>Dashboard</button>
-        <button class="nav-btn" data-tab="statement" onclick="switchTab('statement')"><span class="ico">📜</span>Statement</button>
-        <button class="nav-btn" data-tab="savings" onclick="switchTab('savings')"><span class="ico">🏦</span>Savings</button>
+        <button class="nav-btn active" data-tab="home" onclick="switchTab('home')"><span class="ico">🏠</span><span id="navLblHome">Home</span></button>
+        <button class="nav-btn" data-tab="dashboard" onclick="switchTab('dashboard')"><span class="ico">📊</span><span id="navLblDashboard">Dashboard</span></button>
+        <button class="nav-btn" data-tab="statement" onclick="switchTab('statement')"><span class="ico">📜</span><span id="navLblStatement">Statement</span></button>
+        <button class="nav-btn" data-tab="savings" onclick="switchTab('savings')"><span class="ico">🏦</span><span id="navLblSavings">Savings</span></button>
       </nav>
     </div>
 
@@ -866,19 +939,26 @@
     <div id="settingsModal" class="modal-backdrop">
       <div class="modal">
         <div class="modal-head">
-          <h2>⚙️ Account &amp; Cycle Settings</h2>
+          <h2 id="lblSettingsTitle">⚙️ Account &amp; Cycle Settings</h2>
           <button class="icon-btn" onclick="closeModal('settingsModal')">✕</button>
         </div>
         <div>
-          <label class="field-label">Currency (e.g. USD, EUR, GBP, EGP, SAR)</label>
+          <label id="lblSetLang" class="field-label">Language</label>
+          <select id="setLanguage" class="cat-select">
+            <option value="en">English</option>
+            <option value="ar">العربية (Arabic)</option>
+          </select>
+        </div>
+        <div>
+          <label id="lblSetCurr" class="field-label">Currency (e.g. USD, EUR, GBP, EGP, SAR)</label>
           <input id="setCurrency" type="text" maxlength="6" />
         </div>
         <div>
-          <label class="field-label">Salary Cycle Start Day (1 - 28)</label>
+          <label id="lblSetDay" class="field-label">Salary Cycle Start Day (1 - 28)</label>
           <input id="setCycleDay" type="number" min="1" max="28" />
         </div>
         <div>
-          <label class="field-label">Weekend Calendar</label>
+          <label id="lblSetWrule" class="field-label">Weekend Calendar</label>
           <select id="setWeekendRule" class="cat-select">
             <option value="sat_sun">Saturday &amp; Sunday (Global Standard)</option>
             <option value="fri_sat">Friday &amp; Saturday (Middle East)</option>
@@ -886,14 +966,19 @@
           </select>
         </div>
         <div>
-          <label class="field-label">If Start Day Hits a Weekend</label>
+          <label id="lblSetWshift" class="field-label">If Start Day Hits a Weekend</label>
           <select id="setWeekendShift" class="cat-select">
             <option value="none">Keep Exact Calendar Date (No Shift)</option>
             <option value="previous">Previous Business Day</option>
             <option value="next">Following Business Day</option>
           </select>
         </div>
-        <button class="primary-btn" onclick="saveSettings()">✅ Save Preferences</button>
+        <button id="btnSavePrefs" class="primary-btn" onclick="saveSettings()">✅ Save Preferences</button>
+
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+          <button id="btnOpenCustomUi" class="icon-btn" style="padding:10px; text-align:center;" onclick="closeModal('settingsModal'); openCustomizeModal(false);">🎨 Customize UI</button>
+          <button id="btnReplayTour" class="icon-btn" style="padding:10px; text-align:center;" onclick="closeModal('settingsModal'); startTour();">❓ Guide Tour</button>
+        </div>
 
         <div id="passwordSection" style="display:none; flex-direction:column; gap:8px;">
           <div class="divider"></div>
@@ -904,7 +989,118 @@
         </div>
 
         <div class="divider"></div>
-        <button class="icon-btn" style="padding:10px; text-align:center; color:var(--red)" onclick="logout()">Sign Out</button>
+        <button id="btnSignOut" class="icon-btn" style="padding:10px; text-align:center; color:var(--red)" onclick="logout()">Sign Out</button>
+      </div>
+    </div>
+
+    <!-- ACCOUNT SWITCHER MODAL -->
+    <div id="accountModal" class="modal-backdrop">
+      <div class="modal">
+        <div class="modal-head">
+          <h2 id="lblAccountSwitcherTitle">👥 Switch Account</h2>
+          <button class="icon-btn" onclick="closeModal('accountModal')">✕</button>
+        </div>
+        <p id="lblAccountSwitcherDesc" style="font-size:12px; color:var(--muted);">Switch instantly between your saved accounts on this device or sign in to another account.</p>
+        <div id="savedAccountsList" class="tx-list"></div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+          <button id="btnSwitchSignIn" class="secondary-btn" style="padding:10px;" onclick="switchToAuthForm('login')">➕ Sign In Another</button>
+          <button id="btnSwitchRegister" class="primary-btn" style="padding:10px;" onclick="switchToAuthForm('register')">🆕 New Account</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- CUSTOMIZATION START UI MODAL -->
+    <div id="customizeModal" class="modal-backdrop">
+      <div class="modal">
+        <div class="modal-head">
+          <h2 id="lblCustomizeTitle">🎨 Customize Your Workspace</h2>
+          <button class="icon-btn" onclick="skipCustomization()">✕</button>
+        </div>
+        <p id="lblCustomizeDesc" style="font-size:12px; color:var(--muted);">Choose your language, payday schedule, and which tabs &amp; features appear in your app.</p>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+          <div>
+            <label class="field-label" id="lblCustLang">Language</label>
+            <select id="custLang" class="cat-select">
+              <option value="en">English</option>
+              <option value="ar">العربية (Arabic)</option>
+            </select>
+          </div>
+          <div>
+            <label class="field-label" id="lblCustCurr">Currency</label>
+            <input id="custCurrency" type="text" maxlength="6" placeholder="USD" />
+          </div>
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+          <div>
+            <label class="field-label" id="lblCustDay">Start Day (1–28)</label>
+            <input id="custCycleDay" type="number" min="1" max="28" value="1" />
+          </div>
+          <div>
+            <label class="field-label" id="lblCustWeekend">Weekend Calendar</label>
+            <select id="custWeekendRule" class="cat-select">
+              <option value="sat_sun">Sat &amp; Sun</option>
+              <option value="fri_sat">Fri &amp; Sat</option>
+              <option value="none">Exact Date Only</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label class="field-label" id="lblCustShift">If Start Day Hits a Weekend</label>
+          <select id="custWeekendShift" class="cat-select">
+            <option value="none">Keep Exact Date</option>
+            <option value="previous">Previous Business Day</option>
+            <option value="next">Following Business Day</option>
+          </select>
+        </div>
+
+        <div>
+          <label class="field-label" id="lblCustTabs">Visible Tabs</label>
+          <div id="custTabsGrid" class="custom-grid"></div>
+        </div>
+        <div>
+          <label class="field-label" id="lblCustWidgets">Enabled Features &amp; Options</label>
+          <div id="custWidgetsGrid" class="custom-grid"></div>
+        </div>
+
+        <button id="btnSaveCustomize" class="primary-btn" onclick="saveCustomization(true)">✅ Save &amp; Start 5-Step Tour →</button>
+        <button id="btnSaveCustomizeOnly" class="icon-btn" style="padding:10px; text-align:center;" onclick="saveCustomization(false)">Save Layout Only</button>
+      </div>
+    </div>
+
+    <!-- ASK AI & FEEDBACK MODAL -->
+    <div id="askAiModal" class="modal-backdrop">
+      <div class="modal">
+        <div class="modal-head">
+          <h2 id="lblAskAiTitle">✨ Ask AI Guide &amp; Feedback</h2>
+          <button class="icon-btn" onclick="closeModal('askAiModal')">✕</button>
+        </div>
+        <div id="askAiTabBadge" style="font-size:11px; color:var(--cyan);">Context: Home</div>
+        <div class="chip-group" id="askAiQuickChips"></div>
+        <div id="askAiAnswerBox" class="ai-answer-box" style="color:var(--muted);">
+          Ask anything about the current tab or how the app works. If you suggest an edit, feature, or issue, I will save it for the app owner to review!
+        </div>
+        <textarea id="askAiInput" rows="2" placeholder="Ask how a tab works, or suggest an edit / feature / issue..."></textarea>
+        <label style="display:flex; align-items:center; gap:8px; font-size:12px; color:var(--muted); cursor:pointer;">
+          <input id="askAiFeedbackCheck" type="checkbox" style="width:auto;" />
+          <span id="lblAskAiFeedbackCheck">Send as feedback / edit note to app owner</span>
+        </label>
+        <button id="btnSendAskAi" class="primary-btn" onclick="submitAskAi()">Ask AI</button>
+      </div>
+    </div>
+
+    <!-- 5-STEP EXPLANATION TOUR MODAL -->
+    <div id="tourModal" class="modal-backdrop" style="align-items:center; padding:16px;">
+      <div class="tour-card">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <span id="tourStepPill" class="tour-step-pill">Step 1 of 5</span>
+          <button class="icon-btn" style="padding:4px 8px; font-size:11px;" onclick="finishTour()">Skip</button>
+        </div>
+        <h2 id="tourTitle" style="font-size:18px;"></h2>
+        <p id="tourBody" style="font-size:13px; color:var(--muted); line-height:1.6;"></p>
+        <div style="display:flex; justify-content:space-between; gap:8px; margin-top:4px;">
+          <button id="tourPrevBtn" class="icon-btn" style="flex:1; padding:10px;" onclick="stepTour(-1)">← Back</button>
+          <button id="tourNextBtn" class="primary-btn" style="flex:1.5; padding:10px;" onclick="stepTour(1)">Next →</button>
+        </div>
       </div>
     </div>
 
@@ -995,6 +1191,10 @@
     }
 
     const TOKEN_KEY = "salary_tracker_jwt_v1";
+    const ACCOUNTS_KEY = "salary_tracker_accounts_v1";
+    const LANG_KEY = "salary_tracker_lang_v1";
+    const DEFAULT_TABS = ["home", "dashboard", "statement", "savings"];
+    const DEFAULT_WIDGETS = ["card_cash", "receipt_scan", "fixed_expenses", "budgets", "installments", "ious", "ai_summary", "trends"];
     const CAT_META = {
       "Food & Groceries": { emoji: "🍔", color: "#ff5c6c", kw: ["coffee", "tea", "cafe", "breakfast", "lunch", "dinner", "food", "groceries", "supermarket", "burger", "pizza", "shawarma"] },
       "Transportation":   { emoji: "🚗", color: "#ffb86c", kw: ["uber", "careem", "taxi", "gas", "petrol", "fuel", "bus", "metro", "parking", "car"] },
@@ -1007,6 +1207,7 @@
     };
 
     let appState = null;
+    let currentTab = "home";
     let authMode = "login";
     let entryType = "expense";
     let paymentMethod = "card";
@@ -1015,6 +1216,173 @@
     let chartMode = "all";
     let lastCreatedTxId = null;
     let draftFixed = [];
+    let draftUiPrefs = { tabs: [...DEFAULT_TABS], widgets: [...DEFAULT_WIDGETS], onboarding_done: false, tour_done: false };
+    let tourSteps = [];
+    let tourIdx = 0;
+
+    const I18N = {
+      en: {
+        appTitle: "Salary Tracker",
+        subtitle: "Track your monthly salary cycle, fixed expenses, daily spending, and remaining balance from anywhere.",
+        signIn: "Sign In", createAcc: "Create Account",
+        username: "Username", password: "Password", confirmPw: "Confirm Password",
+        savedOnDevice: "Saved accounts on this device:",
+        navHome: "Home", navDash: "Dashboard", navStmt: "Statement", navSav: "Savings",
+        remBal: "REMAINING BALANCE", card: "💳 Card", cash: "💵 Cash",
+        salary: "Salary", fixed: "Fixed", credits: "Credits", totalSpent: "Total Spent",
+        quickLog: "⚡ Quick Log", scan: "📷 Scan",
+        expense: "➖ Expense", credit: "➕ Credit", atm: "🔄 ATM",
+        methodCard: "💳 Card / Bank", methodCash: "💵 Cash Money",
+        saveEntry: "Save & Update Balance", recentActivity: "🕒 Recent Activity", seeAll: "See all →",
+        aiSummaryTitle: "🤖 AI Financial Summary", dashWalletTitle: "💳 Card vs 💵 Cash Wallet",
+        expenseBreakdown: "📊 Expense Breakdown", trendTitle: "📈 6-Month Trend (Salary · Spent · Saved)",
+        installmentsTitle: "📆 Installments & Countdown", iousTitle: "🤝 Lent & Borrowed (IOUs)",
+        fixedTitle: "🔒 Fixed Expenses", askAiBtn: "Ask AI",
+        settingsTitle: "⚙️ Account & Cycle Settings", langLabel: "Language",
+        currLabel: "Currency (e.g. USD, EUR, GBP, EGP, SAR)", dayLabel: "Salary Cycle Start Day (1 - 28)",
+        wruleLabel: "Weekend Calendar", wshiftLabel: "If Start Day Hits a Weekend",
+        savePrefs: "✅ Save Preferences", customUiBtn: "🎨 Customize UI", replayTourBtn: "❓ Guide Tour",
+        signOut: "Sign Out",
+        accTitle: "👥 Switch Account",
+        accDesc: "Switch instantly between your saved accounts on this device or sign in to another account.",
+        switchSignIn: "➕ Sign In Another", switchRegister: "🆕 New Account",
+        custTitle: "🎨 Customize Your Workspace",
+        custDesc: "Choose your language, payday schedule, and which tabs & features appear in your app.",
+        custTabs: "Visible Tabs", custWidgets: "Enabled Features & Options",
+        saveAndTour: "✅ Save & Start 5-Step Tour →", saveOnly: "Save Layout Only",
+        askAiTitle: "✨ Ask AI Guide & Feedback",
+        askAiIntro: "Ask anything about the current tab or how the app works. If you suggest an edit, feature, or issue, I will save it for the app owner to review!",
+        askAiPlaceholder: "Ask how a tab works, or suggest an edit / feature / issue...",
+        askAiFbCheck: "Send as feedback / edit note to app owner",
+        askAiSend: "Ask AI",
+        daysLeftSuffix: "days left", cycleEnded: "Cycle Ended",
+        safeDailyPrefix: "Safe daily spend:", perDay: "/day", finalBal: "Final cycle balance",
+        noEntries: "No entries yet. Add your first expense above!",
+        langToggleText: "🌐 AR"
+      },
+      ar: {
+        appTitle: "متتبع الراتب والمصاريف",
+        subtitle: "تابع دورة راتبك الشهرية، مصاريفك الثابتة، صرفك اليومي ورصيدك المتبقي من أي مكان.",
+        signIn: "تسجيل الدخول", createAcc: "إنشاء حساب",
+        username: "اسم المستخدم", password: "كلمة المرور", confirmPw: "تأكيد كلمة المرور",
+        savedOnDevice: "الحسابات المحفوظة على هذا الجهاز:",
+        navHome: "الرئيسية", navDash: "التحليل", navStmt: "الكشف", navSav: "الادخار",
+        remBal: "الرصيد المتبقي", card: "💳 الكارت", cash: "💵 الكاش",
+        salary: "الراتب", fixed: "الثابتة", credits: "إضافات", totalSpent: "إجمالي الصرف",
+        quickLog: "⚡ تسجيل سريع", scan: "📷 مسح",
+        expense: "➖ مصروف", credit: "➕ دخل", atm: "🔄 ATM",
+        methodCard: "💳 كارت / بنك", methodCash: "💵 كاش",
+        saveEntry: "حفظ وتحديث الرصيد", recentActivity: "🕒 أحدث المعاملات", seeAll: "عرض الكل ←",
+        aiSummaryTitle: "🤖 ملخص الذكاء الاصطناعي", dashWalletTitle: "💳 الكارت مقابل 💵 الكاش",
+        expenseBreakdown: "📊 توزيع المصاريف", trendTitle: "📈 اتجاه 6 شهور (الراتب · الصرف · الادخار)",
+        installmentsTitle: "📆 الأقساط والعد التنازلي", iousTitle: "🤝 السلف والديون (IOUs)",
+        fixedTitle: "🔒 المصاريف الثابتة", askAiBtn: "اسأل AI",
+        settingsTitle: "⚙️ إعدادات الحساب والدورة", langLabel: "اللغة",
+        currLabel: "العملة (مثل USD, EUR, EGP, SAR)", dayLabel: "يوم بداية الراتب (1 - 28)",
+        wruleLabel: "أيام عطلة نهاية الأسبوع", wshiftLabel: "إذا صادف يوم البداية عطلة",
+        savePrefs: "✅ حفظ الإعدادات", customUiBtn: "🎨 تخصيص الواجهة", replayTourBtn: "❓ جولة الشرح",
+        signOut: "تسجيل الخروج",
+        accTitle: "👥 تبديل الحساب",
+        accDesc: "بدّل فوراً بين حساباتك المحفوظة على هذا الجهاز أو سجّل بحساب آخر.",
+        switchSignIn: "➕ دخول لحساب آخر", switchRegister: "🆕 حساب جديد",
+        custTitle: "🎨 خصص واجهتك بنفسك",
+        custDesc: "اختر لغتك، يوم بداية راتبك، والتبويبات والميزات التي تريد ظهورها في حسابك.",
+        custTabs: "التبويبات الظاهرة", custWidgets: "الميزات والأدوات المفعلة",
+        saveAndTour: "✅ حفظ وبدء جولة الشرح (5 خطوات) →", saveOnly: "حفظ التخطيط فقط",
+        askAiTitle: "✨ اسأل AI وأرسل ملاحظاتك",
+        askAiIntro: "اسأل عن أي تبويب أو ميزة في التطبيق. وإذا طلبت تعديلاً أو إضافة أو واجهت مشكلة، سيحفظها الذكاء الاصطناعي لمالك التطبيق!",
+        askAiPlaceholder: "اسأل عن أي تبويب، أو اطلب تعديلاً / ميزة جديدة / أبلغ عن مشكلة...",
+        askAiFbCheck: "إرسال كملاحظة / طلب تعديل لمالك التطبيق",
+        askAiSend: "اسأل AI",
+        daysLeftSuffix: "يوم متبقي", cycleEnded: "انتهت الدورة",
+        safeDailyPrefix: "الحد اليومي الآمن:", perDay: "/يوم", finalBal: "الرصيد النهائي",
+        noEntries: "لا توجد معاملات بعد. أضف أول مصروف بالأعلى!",
+        langToggleText: "🌐 EN"
+      }
+    };
+
+    const TAB_OPTIONS = [
+      { id: "home", locked: true, en: "🏠 Home", ar: "🏠 الرئيسية" },
+      { id: "dashboard", en: "📊 Dashboard", ar: "📊 التحليل" },
+      { id: "statement", en: "📜 Statement", ar: "📜 كشف الحساب" },
+      { id: "savings", en: "🏦 Savings", ar: "🏦 خزنة الادخار" }
+    ];
+    const WIDGET_OPTIONS = [
+      { id: "card_cash", en: "💳 Card & Cash + ATM", ar: "💳 الكارت والكاش + ATM" },
+      { id: "receipt_scan", en: "📷 Receipt AI Scan", ar: "📷 مسح الفواتير AI" },
+      { id: "fixed_expenses", en: "🔒 Fixed Expenses", ar: "🔒 المصاريف الثابتة" },
+      { id: "budgets", en: "🎯 Category Caps", ar: "🎯 حدود الفئات" },
+      { id: "installments", en: "📆 Installments", ar: "📆 الأقساط" },
+      { id: "ious", en: "🤝 Lent & Borrowed", ar: "🤝 السلف والديون" },
+      { id: "ai_summary", en: "🤖 AI Summary", ar: "🤖 ملخص الذكاء" },
+      { id: "trends", en: "📈 6-Month Trends", ar: "📈 اتجاه 6 شهور" }
+    ];
+
+    function getActiveLang() {
+      return (appState?.settings?.language || localStorage.getItem(LANG_KEY) || "en").toLowerCase() === "ar" ? "ar" : "en";
+    }
+    function t(key) {
+      const lang = getActiveLang();
+      return (I18N[lang] && I18N[lang][key]) || I18N.en[key] || key;
+    }
+    function applyLanguage(lang) {
+      const clean = lang === "ar" ? "ar" : "en";
+      localStorage.setItem(LANG_KEY, clean);
+      document.documentElement.lang = clean;
+      document.documentElement.dir = clean === "ar" ? "rtl" : "ltr";
+      const map = {
+        authAppTitle: "appTitle", authSubtitle: "subtitle",
+        tabLoginBtn: "signIn", tabRegBtn: "createAcc",
+        lblAuthUser: "username", lblAuthPass: "password", lblAuthConfirm: "confirmPw",
+        savedAccountsAuthLabel: "savedOnDevice",
+        navLblHome: "navHome", navLblDashboard: "navDash", navLblStatement: "navStmt", navLblSavings: "navSav",
+        lblRemBalance: "remBal", lblHomeCard: "card", lblHomeCash: "cash",
+        lblStatSalary: "salary", lblStatFixed: "fixed", lblStatCredits: "credits", lblStatSpent: "totalSpent",
+        lblQuickLog: "quickLog", btnScanReceipt: "scan",
+        btnTypeExpense: "expense", btnTypeCredit: "credit", btnTypeTransfer: "atm",
+        btnMethodCard: "methodCard", btnMethodCash: "methodCash",
+        btnSaveEntry: "saveEntry", lblRecentActivity: "recentActivity", lblSeeAll: "seeAll",
+        lblAiSummaryTitle: "aiSummaryTitle", lblDashWalletTitle: "dashWalletTitle",
+        lblExpenseBreakdown: "expenseBreakdown", lblTrendTitle: "trendTitle",
+        lblInstallmentsTitle: "installmentsTitle", lblIousTitle: "iousTitle", lblFixedTitle: "fixedTitle",
+        lblAskAiBtn: "askAiBtn", lblSettingsTitle: "settingsTitle",
+        lblSetLang: "langLabel", lblSetCurr: "currLabel", lblSetDay: "dayLabel",
+        lblSetWrule: "wruleLabel", lblSetWshift: "wshiftLabel",
+        btnSavePrefs: "savePrefs", btnOpenCustomUi: "customUiBtn", btnReplayTour: "replayTourBtn",
+        btnSignOut: "signOut", lblAccountSwitcherTitle: "accTitle", lblAccountSwitcherDesc: "accDesc",
+        btnSwitchSignIn: "switchSignIn", btnSwitchRegister: "switchRegister",
+        lblCustomizeTitle: "custTitle", lblCustomizeDesc: "custDesc",
+        lblCustTabs: "custTabs", lblCustWidgets: "custWidgets",
+        btnSaveCustomize: "saveAndTour", btnSaveCustomizeOnly: "saveOnly",
+        lblAskAiTitle: "askAiTitle", lblAskAiFeedbackCheck: "askAiFbCheck",
+        btnSendAskAi: "askAiSend", langToggleBtn: "langToggleText"
+      };
+      for (const [elId, k] of Object.entries(map)) {
+        const el = document.getElementById(elId);
+        if (el) el.textContent = I18N[clean][k];
+      }
+      const askInp = document.getElementById("askAiInput");
+      if (askInp) askInp.placeholder = I18N[clean].askAiPlaceholder;
+      const authSubmit = document.getElementById("authSubmitBtn");
+      if (authSubmit) authSubmit.textContent = authMode === "register" ? I18N[clean].createAcc : I18N[clean].signIn;
+      const enBtn = document.getElementById("authLangEn");
+      const arBtn = document.getElementById("authLangAr");
+      if (enBtn && arBtn) {
+        enBtn.classList.toggle("active", clean === "en");
+        arBtn.classList.toggle("active", clean === "ar");
+      }
+    }
+    function setGuestLanguage(lang) {
+      applyLanguage(lang);
+    }
+    async function toggleLanguageQuick() {
+      const next = getActiveLang() === "ar" ? "en" : "ar";
+      if (!appState) { applyLanguage(next); return; }
+      try {
+        appState = await api("/api/settings", { method: "POST", body: JSON.stringify({ language: next }) });
+        renderAll();
+      } catch (e) { alert(e.message); }
+    }
 
     function getToken() { return localStorage.getItem(TOKEN_KEY) || ""; }
     function setToken(t) { localStorage.setItem(TOKEN_KEY, t); }
@@ -1075,7 +1443,83 @@
       }
     }
 
+    function getSavedAccounts() {
+      try { return JSON.parse(localStorage.getItem(ACCOUNTS_KEY) || "[]"); } catch { return []; }
+    }
+    function setSavedAccounts(list) {
+      localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(list));
+    }
+    function rememberCurrentAccount() {
+      if (!appState || !getToken()) return;
+      const list = getSavedAccounts().filter(a => a.user_id !== appState.user_id);
+      list.unshift({
+        user_id: appState.user_id,
+        username: appState.username || `User ${appState.user_id}`,
+        token: getToken(),
+        currency: appState.settings?.currency || "USD",
+        language: appState.settings?.language || "en"
+      });
+      setSavedAccounts(list.slice(0, 8));
+    }
+    function renderSavedAccountsOnAuth() {
+      const box = document.getElementById("savedAccountsAuthBox");
+      const chips = document.getElementById("savedAccountsAuthChips");
+      const list = getSavedAccounts();
+      if (!box || !chips) return;
+      if (!list.length) { box.style.display = "none"; return; }
+      box.style.display = "flex";
+      chips.innerHTML = list.map(a =>
+        `<button class="chip" onclick="switchToAccount(${a.user_id})">💼 ${escapeHtml(a.username)} (${escapeHtml(a.currency)})</button>`
+      ).join("");
+    }
+    function openAccountSwitcher() {
+      const list = getSavedAccounts();
+      const curId = appState?.user_id;
+      document.getElementById("savedAccountsList").innerHTML = list.length ? list.map(a => `
+        <div class="account-row ${a.user_id === curId ? "active" : ""}">
+          <div>
+            <strong>${a.user_id === curId ? "✅ " : "💼 "}${escapeHtml(a.username)}</strong>
+            <div style="font-size:11px; color:var(--muted);">${escapeHtml(a.currency)} · ${(a.language || "en").toUpperCase()}</div>
+          </div>
+          <div style="display:flex; gap:6px;">
+            ${a.user_id !== curId ? `<button class="icon-btn" style="padding:5px 10px;" onclick="switchToAccount(${a.user_id})">Switch</button>` : ""}
+            <button class="del-btn" onclick="removeSavedAccount(${a.user_id})" title="Remove">🗑️</button>
+          </div>
+        </div>
+      `).join("") : `<div class="empty-msg">No saved accounts yet.</div>`;
+      document.getElementById("accountModal").classList.add("open");
+    }
+    async function switchToAccount(uid) {
+      const acc = getSavedAccounts().find(a => a.user_id === uid);
+      if (!acc || !acc.token) return;
+      setToken(acc.token);
+      closeModal("accountModal");
+      try {
+        await loadBootstrap();
+      } catch (e) {
+        removeSavedAccount(uid);
+        showAuth(e.message || "Session expired. Please sign in again.");
+      }
+    }
+    function removeSavedAccount(uid) {
+      const next = getSavedAccounts().filter(a => a.user_id !== uid);
+      setSavedAccounts(next);
+      if (appState && appState.user_id === uid) {
+        logout();
+        closeModal("accountModal");
+      } else {
+        openAccountSwitcher();
+      }
+    }
+    function switchToAuthForm(mode) {
+      closeModal("accountModal");
+      setAuthMode(mode);
+      showAuth();
+    }
+
     function showAuth(msg = "") {
+      applyLanguage(localStorage.getItem(LANG_KEY) || "en");
+      renderSavedAccountsOnAuth();
       document.getElementById("authView").style.display = "flex";
       document.getElementById("appView").style.display = "none";
       const errEl = document.getElementById("authError");
@@ -1113,7 +1557,12 @@
     }
 
     function logout() {
+      const curUid = appState?.user_id;
       clearToken();
+      if (curUid !== undefined) {
+        setSavedAccounts(getSavedAccounts().filter(a => a.user_id !== curUid));
+      }
+      appState = null;
       closeModal("settingsModal");
       showAuth();
     }
@@ -1121,9 +1570,13 @@
     async function loadBootstrap(cycleId = null) {
       const q = cycleId ? `?cycle_id=${cycleId}` : "";
       appState = await api("/api/bootstrap" + q);
+      rememberCurrentAccount();
       document.getElementById("authView").style.display = "none";
       document.getElementById("appView").style.display = "flex";
       renderAll();
+      if (appState.settings?.ui_prefs && !appState.settings.ui_prefs.onboarding_done) {
+        openCustomizeModal(true);
+      }
     }
 
     function fmt(n) {
@@ -1265,9 +1718,34 @@
     function switchMonth(cid) { loadBootstrap(cid); }
 
     function switchTab(tabName) {
+      const allowedTabs = appState?.settings?.ui_prefs?.tabs || DEFAULT_TABS;
+      const targetTab = allowedTabs.includes(tabName) ? tabName : "home";
+      currentTab = targetTab;
       document.querySelectorAll(".tab-pane").forEach(p => p.classList.remove("active"));
-      document.getElementById("tab-" + tabName).classList.add("active");
-      document.querySelectorAll(".nav-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tabName));
+      document.getElementById("tab-" + targetTab).classList.add("active");
+      document.querySelectorAll(".nav-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === targetTab));
+    }
+
+    function applyUiCustomization() {
+      const prefs = appState?.settings?.ui_prefs || { tabs: DEFAULT_TABS, widgets: DEFAULT_WIDGETS };
+      const enabledTabs = prefs.tabs || DEFAULT_TABS;
+      const enabledWidgets = new Set(prefs.widgets || DEFAULT_WIDGETS);
+
+      document.querySelectorAll(".nav-btn[data-tab]").forEach(btn => {
+        const visible = enabledTabs.includes(btn.dataset.tab);
+        btn.style.display = visible ? "flex" : "none";
+      });
+      if (!enabledTabs.includes(currentTab)) switchTab("home");
+
+      document.querySelectorAll("[data-widget]").forEach(el => {
+        const w = el.dataset.widget;
+        if (el.id === "homeBudgetAlerts") return; // managed in renderBudgetAlerts
+        if (el.id === "paymentMethodRow") {
+          el.style.display = (enabledWidgets.has("card_cash") && entryType !== "transfer") ? "grid" : "none";
+          return;
+        }
+        el.style.display = enabledWidgets.has(w) ? "" : "none";
+      });
     }
 
     function setFilter(f, btn) {
@@ -1330,8 +1808,9 @@
     function renderAll() {
       const { username, needs_cycle_setup, settings, selected_cycle, progress, cycles, summary, transactions } = appState;
       const curr = settings.currency;
+      applyLanguage(settings.language || "en");
 
-      document.getElementById("headerBrandTitle").textContent = username ? `💼 ${username}` : "💼 Salary Tracker";
+      document.getElementById("headerBrandTitle").textContent = username || t("appTitle");
       document.getElementById("newCycleBanner").classList.toggle("show", Boolean(needs_cycle_setup));
 
       document.getElementById("monthSelect").innerHTML = cycles
@@ -1339,7 +1818,7 @@
         .join("");
 
       document.getElementById("cycleRangeLabel").textContent = `${selected_cycle.cycle_start} → ${selected_cycle.cycle_end} (Day ${settings.cycle_day})`;
-      document.getElementById("daysLeftPill").textContent = progress.days_remaining > 0 ? `${progress.days_remaining} days left` : "Cycle Ended";
+      document.getElementById("daysLeftPill").textContent = progress.days_remaining > 0 ? `${progress.days_remaining} ${t("daysLeftSuffix")}` : t("cycleEnded");
 
       const bal = summary.remaining_balance;
       const balEl = document.getElementById("balanceDisplay");
@@ -1348,8 +1827,8 @@
 
       const safeDaily = progress.days_remaining > 0 && bal > 0 ? bal / progress.days_remaining : 0;
       document.getElementById("safeDailyDisplay").innerHTML = progress.days_remaining > 0
-        ? `Safe daily spend: <strong>${fmt(safeDaily)} ${curr}/day</strong>`
-        : `Final cycle balance`;
+        ? `${t("safeDailyPrefix")} <strong>${fmt(safeDaily)} ${curr}${t("perDay")}</strong>`
+        : t("finalBal");
 
       const savedLine = document.getElementById("homeSavedLine");
       const saveBtn = document.getElementById("homeSaveBtn");
@@ -1384,13 +1863,14 @@
 
       document.getElementById("recentList").innerHTML = recentAll.length
         ? recentAll.slice(0, 5).map(renderTxItem).join("")
-        : `<div class="empty-msg">No entries yet. Add your first expense above!</div>`;
+        : `<div class="empty-msg">${t("noEntries")}</div>`;
 
       renderDashboard(summary, curr);
       renderStatement();
       renderSavings();
       renderBudgetAlerts(summary, curr);
       resetAiSummaryCard();
+      applyUiCustomization();
     }
 
     function renderBudgetAlerts(summary, curr) {
@@ -1891,6 +2371,7 @@
 
     function openSettingsModal() {
       const s = appState.settings;
+      document.getElementById("setLanguage").value = s.language || "en";
       document.getElementById("setCurrency").value = s.currency;
       document.getElementById("setCycleDay").value = s.cycle_day;
       document.getElementById("setWeekendRule").value = s.weekend_rule || "sat_sun";
@@ -1904,6 +2385,7 @@
         appState = await api("/api/settings", {
           method: "POST",
           body: JSON.stringify({
+            language: document.getElementById("setLanguage").value,
             currency: document.getElementById("setCurrency").value.trim(),
             cycle_day: parseInt(document.getElementById("setCycleDay").value, 10),
             weekend_rule: document.getElementById("setWeekendRule").value,
@@ -2186,6 +2668,281 @@
         alert(e.message);
       }
     }
+
+    // --- CUSTOMIZATION START UI ---
+    function openCustomizeModal() {
+      const s = appState?.settings || {};
+      const prefs = s.ui_prefs || { tabs: DEFAULT_TABS, widgets: DEFAULT_WIDGETS, onboarding_done: false, tour_done: false };
+      draftUiPrefs = {
+        tabs: [...(prefs.tabs || DEFAULT_TABS)],
+        widgets: [...(prefs.widgets || DEFAULT_WIDGETS)],
+        onboarding_done: Boolean(prefs.onboarding_done),
+        tour_done: Boolean(prefs.tour_done)
+      };
+      document.getElementById("custLang").value = s.language || "en";
+      document.getElementById("custCurrency").value = s.currency || "USD";
+      document.getElementById("custCycleDay").value = s.cycle_day || 1;
+      document.getElementById("custWeekendRule").value = s.weekend_rule || "sat_sun";
+      document.getElementById("custWeekendShift").value = s.weekend_shift || "none";
+      renderCustomizeToggles();
+      document.getElementById("customizeModal").classList.add("open");
+    }
+
+    function renderCustomizeToggles() {
+      const lang = getActiveLang();
+      document.getElementById("custTabsGrid").innerHTML = TAB_OPTIONS.map(opt => {
+        const active = draftUiPrefs.tabs.includes(opt.id);
+        return `<button class="toggle-card ${active ? "active" : ""} ${opt.locked ? "locked" : ""}" onclick="toggleCustTab('${opt.id}')">
+          <span>${active ? "✅" : "⬜"}</span><span>${opt[lang]}</span>
+        </button>`;
+      }).join("");
+      document.getElementById("custWidgetsGrid").innerHTML = WIDGET_OPTIONS.map(opt => {
+        const active = draftUiPrefs.widgets.includes(opt.id);
+        return `<button class="toggle-card ${active ? "active" : ""}" onclick="toggleCustWidget('${opt.id}')">
+          <span>${active ? "✅" : "⬜"}</span><span>${opt[lang]}</span>
+        </button>`;
+      }).join("");
+    }
+
+    function toggleCustTab(id) {
+      if (id === "home") return;
+      const idx = draftUiPrefs.tabs.indexOf(id);
+      if (idx >= 0) draftUiPrefs.tabs.splice(idx, 1);
+      else draftUiPrefs.tabs.push(id);
+      renderCustomizeToggles();
+    }
+
+    function toggleCustWidget(id) {
+      const idx = draftUiPrefs.widgets.indexOf(id);
+      if (idx >= 0) draftUiPrefs.widgets.splice(idx, 1);
+      else draftUiPrefs.widgets.push(id);
+      renderCustomizeToggles();
+    }
+
+    async function saveCustomization(launchTour) {
+      const lang = document.getElementById("custLang").value;
+      const curr = document.getElementById("custCurrency").value.trim().toUpperCase() || "USD";
+      const cDay = parseInt(document.getElementById("custCycleDay").value || "1", 10);
+      const wRule = document.getElementById("custWeekendRule").value;
+      const wShift = document.getElementById("custWeekendShift").value;
+      const nextPrefs = {
+        ...draftUiPrefs,
+        onboarding_done: true,
+        tour_done: launchTour ? draftUiPrefs.tour_done : true
+      };
+      try {
+        appState = await api("/api/settings", {
+          method: "POST",
+          body: JSON.stringify({
+            language: lang,
+            currency: curr,
+            cycle_day: isNaN(cDay) ? 1 : Math.min(28, Math.max(1, cDay)),
+            weekend_rule: wRule,
+            weekend_shift: wShift,
+            ui_prefs: nextPrefs
+          })
+        });
+        rememberCurrentAccount();
+        closeModal("customizeModal");
+        renderAll();
+        if (launchTour) startTour();
+      } catch (e) {
+        alert(e.message);
+      }
+    }
+
+    async function skipCustomization() {
+      closeModal("customizeModal");
+      if (appState?.settings?.ui_prefs && !appState.settings.ui_prefs.onboarding_done) {
+        try {
+          appState = await api("/api/settings", {
+            method: "POST",
+            body: JSON.stringify({
+              ui_prefs: { ...appState.settings.ui_prefs, onboarding_done: true }
+            })
+          });
+        } catch {}
+      }
+    }
+
+    // --- 3 TO 5 STEP INTERACTIVE TOUR ---
+    function startTour() {
+      const lang = getActiveLang();
+      const tabs = appState?.settings?.ui_prefs?.tabs || DEFAULT_TABS;
+      const isAr = lang === "ar";
+      const steps = [
+        {
+          tab: "home",
+          title: isAr ? "🏠 رصيدك اليومي والمحافظ" : "🏠 Balance & Daily Limit",
+          body: isAr
+            ? "تعرض هذه البطاقة المتبقي من راتبك، والحد الآمن للصرف يومياً، ورصيد الكارت والكاش. اضغط أيقونة 💵 بالأعلى لضبط راتبك ومصاريفك الثابتة."
+            : "This card shows your remaining cycle balance, safe daily spending limit, and Card vs. Cash split. Tap 💵 above anytime to set your salary & fixed bills."
+        },
+        {
+          tab: "home",
+          title: isAr ? "⚡ تسجيل المصاريف السريع" : "⚡ Fast Expense, Credit & Scan",
+          body: isAr
+            ? "سجّل مصروفك أو دخلك أو تحويل ATM من الكارت إلى الكاش في ثوانٍ، أو التقط صورة فاتورة ليمسحها الذكاء الاصطناعي تلقائياً."
+            : "Log expenses, extra income (+), or ATM Card ↔ Cash transfers in seconds — or snap a receipt photo for automatic AI entry."
+        }
+      ];
+      if (tabs.includes("dashboard")) {
+        steps.push({
+          tab: "dashboard",
+          title: isAr ? "📊 لوحة التحليل والحدود" : "📊 Analytics, Budgets & Trackers",
+          body: isAr
+            ? "راقب توزيع مصاريفك بالرسوم البيانية، حدد حدود الفئات، وتابع الأقساط الشهرية والسلف والديون مع الأصدقاء."
+            : "See category charts (All vs. Daily), set spending caps, track monthly installment countdowns, and manage lent/borrowed IOUs."
+        });
+      }
+      if (tabs.includes("savings") || tabs.includes("statement")) {
+        const target = tabs.includes("savings") ? "savings" : "statement";
+        steps.push({
+          tab: target,
+          title: isAr ? "🏦 الادخار التراكمي وكشف الحساب" : "🏦 Savings Vault & Ledger Export",
+          body: isAr
+            ? "اجمع مدخراتك الشهرية الثابتة تلقائياً في الخزنة التراكمية مع هدف ادخار، وصدّر كشف حسابك في أي وقت لملف CSV."
+            : "Your Fixed Monthly Saving accumulates automatically in Savings Vault, and Statement lets you filter all entries or export CSV anytime."
+        });
+      }
+      steps.push({
+        tab: "home",
+        title: isAr ? "✨ اسأل AI وتبديل الحساب والتخصيص" : "✨ Ask AI, Account Switch & Custom UI",
+        body: isAr
+          ? "اضغط زر ✨ اسأل AI في أي وقت لشرح أي شاشة أو إرسال اقتراح/مشكلة للمالك. واستخدم زر 👥 بالأعلى لتبديل الحسابات أو ⚙️ لتغيير اللغة والتخطيط."
+          : "Tap ✨ Ask AI anytime to explain any tab or send feature/edit notes directly to the owner. Tap 👥 in the header to switch accounts or ⚙️ to change language & layout."
+      });
+      tourSteps = steps;
+      tourIdx = 0;
+      renderTourStep();
+      document.getElementById("tourModal").classList.add("open");
+    }
+
+    function renderTourStep() {
+      const lang = getActiveLang();
+      const s = tourSteps[tourIdx];
+      if (!s) return;
+      switchTab(s.tab);
+      document.getElementById("tourStepPill").textContent = lang === "ar"
+        ? `خطوة ${tourIdx + 1} من ${tourSteps.length}`
+        : `Step ${tourIdx + 1} of ${tourSteps.length}`;
+      document.getElementById("tourTitle").textContent = s.title;
+      document.getElementById("tourBody").textContent = s.body;
+      const prevBtn = document.getElementById("tourPrevBtn");
+      const nextBtn = document.getElementById("tourNextBtn");
+      prevBtn.style.visibility = tourIdx === 0 ? "hidden" : "visible";
+      prevBtn.textContent = lang === "ar" ? "→ السابق" : "← Back";
+      nextBtn.textContent = tourIdx === tourSteps.length - 1
+        ? (lang === "ar" ? "✅ إنهاء الجولة" : "✅ Finish Tour")
+        : (lang === "ar" ? "التالي ←" : "Next →");
+    }
+
+    function stepTour(delta) {
+      const next = tourIdx + delta;
+      if (next >= tourSteps.length) { finishTour(); return; }
+      if (next >= 0) { tourIdx = next; renderTourStep(); }
+    }
+
+    async function finishTour() {
+      closeModal("tourModal");
+      switchTab("home");
+      if (appState?.settings?.ui_prefs && !appState.settings.ui_prefs.tour_done) {
+        try {
+          appState = await api("/api/settings", {
+            method: "POST",
+            body: JSON.stringify({
+              ui_prefs: { ...appState.settings.ui_prefs, onboarding_done: true, tour_done: true }
+            })
+          });
+        } catch {}
+      }
+    }
+
+    // --- ASK AI GUIDE & OWNER FEEDBACK ---
+    function openAskAiModal() {
+      const lang = getActiveLang();
+      const isAr = lang === "ar";
+      const tabNames = {
+        home: isAr ? "الرئيسية" : "Home",
+        dashboard: isAr ? "التحليل" : "Dashboard",
+        statement: isAr ? "كشف الحساب" : "Statement",
+        savings: isAr ? "الادخار" : "Savings"
+      };
+      document.getElementById("askAiTabBadge").textContent = (isAr ? "التبويب الحالي: " : "Current tab: ") + (tabNames[currentTab] || currentTab);
+      const chips = isAr ? [
+        { q: "اشرح لي هذا التبويب بالتفصيل", fb: false, label: "📖 شرح التبويب" },
+        { q: "كيف يعمل نظام الكارت والكاش؟", fb: false, label: "💳 الكارت والكاش" },
+        { q: "أريد اقتراح تعديل أو ميزة جديدة: ", fb: true, label: "💡 اقترح ميزة", fillOnly: true },
+        { q: "أواجه مشكلة أو خطأ في: ", fb: true, label: "🐞 إبلاغ عن مشكلة", fillOnly: true }
+      ] : [
+        { q: "Explain this tab", fb: false, label: "📖 Explain this tab" },
+        { q: "How do Card vs Cash & cycles work?", fb: false, label: "💳 Card & Cycle rules" },
+        { q: "Please add or change: ", fb: true, label: "💡 Suggest Feature", fillOnly: true },
+        { q: "Issue / bug report: ", fb: true, label: "🐞 Report Issue", fillOnly: true }
+      ];
+      document.getElementById("askAiQuickChips").innerHTML = chips.map((c, idx) =>
+        `<button class="chip" onclick="useAiChip(${idx})">${c.label}</button>`
+      ).join("");
+      window._aiQuickChips = chips;
+      document.getElementById("askAiFeedbackCheck").checked = false;
+      document.getElementById("askAiAnswerBox").style.color = "var(--muted)";
+      document.getElementById("askAiAnswerBox").textContent = t("askAiIntro");
+      document.getElementById("askAiInput").value = "";
+      document.getElementById("askAiModal").classList.add("open");
+    }
+
+    function useAiChip(idx) {
+      const c = (window._aiQuickChips || [])[idx];
+      if (!c) return;
+      document.getElementById("askAiInput").value = c.q;
+      document.getElementById("askAiFeedbackCheck").checked = Boolean(c.fb);
+      if (c.fillOnly) {
+        document.getElementById("askAiInput").focus();
+      } else {
+        submitAskAi();
+      }
+    }
+
+    async function submitAskAi() {
+      const inp = document.getElementById("askAiInput");
+      const box = document.getElementById("askAiAnswerBox");
+      const btn = document.getElementById("btnSendAskAi");
+      const question = inp.value.trim();
+      if (!question) { inp.focus(); return; }
+      const forceFb = document.getElementById("askAiFeedbackCheck").checked;
+      btn.disabled = true;
+      box.style.color = "var(--muted)";
+      box.textContent = getActiveLang() === "ar" ? "⏳ جاري التفكير..." : "⏳ Thinking...";
+      try {
+        const res = await api("/api/ai-ask", {
+          method: "POST",
+          body: JSON.stringify({
+            question,
+            tab_context: currentTab,
+            language: getActiveLang(),
+            force_feedback: forceFb,
+            cycle_id: appState?.selected_cycle?.id
+          })
+        });
+        box.style.color = "var(--text)";
+        const formatted = escapeHtml(res.answer || "").replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+        box.innerHTML = formatted;
+        if (res.feedback_saved) {
+          showToast(getActiveLang() === "ar" ? "📝 تم حفظ الملاحظة للمالك" : "📝 Feedback saved for owner!");
+        }
+      } catch (e) {
+        box.style.color = "var(--red)";
+        box.textContent = e.message;
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    setInterval(() => {
+      if (getToken() && appState && document.visibilityState !== "hidden") {
+        api("/api/ping", { method: "POST", body: "{}" }).catch(() => {});
+      }
+    }, 60000);
 
     initApp();
   </script>

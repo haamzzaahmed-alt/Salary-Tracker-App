@@ -22,7 +22,9 @@ Your Salary Tracker is a **completely independent Web App & Installable Phone Ap
    - Open **Environment Variables** and add:
      - `DATABASE_URL` = *(paste your Neon `postgresql://...` connection string)*
      - `WEB_APP_SECRET` = *(type any long random password/text)*
+     - `ADMIN_PASSWORD` = *(set a strong password to access `/admin` Owner Dashboard for online users & feedback)*
      - `DEFAULT_CURRENCY` = `USD` (or `EUR`, `GBP`, `EGP`, `SAR`, etc.)
+     - `DEFAULT_LANGUAGE` = `en` (`en` or `ar`)
      - `CYCLE_DAY` = `1` (any start day `1`–`28`; users can change this anytime in Setup or Settings)
      - `WEEKEND_RULE` = `sat_sun` (`sat_sun`, `fri_sat`, or `none`)
      - `WEEKEND_SHIFT` = `none` (`none`, `previous`, or `next`)

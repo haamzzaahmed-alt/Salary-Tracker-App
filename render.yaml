@@ -14,9 +14,13 @@ services:
         generateValue: true
       - key: DEFAULT_CURRENCY
         value: USD
+      - key: DEFAULT_LANGUAGE
+        value: en
       - key: CYCLE_DAY
         value: 1
       - key: WEEKEND_RULE
         value: sat_sun
       - key: WEEKEND_SHIFT
         value: none
+      - key: ADMIN_PASSWORD
+        sync: false

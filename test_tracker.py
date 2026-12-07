@@ -176,8 +176,10 @@ class TestSalaryTracker(unittest.TestCase):
         import web_app
         orig_allowed = web_app.ALLOWED_USER_ID
         orig_token = web_app.TELEGRAM_BOT_TOKEN
+        orig_admin_pw = web_app.ADMIN_PASSWORD
         web_app.ALLOWED_USER_ID = None
         web_app.TELEGRAM_BOT_TOKEN = "12345:TEST_TOKEN"
+        web_app.ADMIN_PASSWORD = "owner_secret_pw"
 
         try:
             # 1. Verify Telegram Mini App HMAC validation
@@ -253,10 +255,10 @@ class TestSalaryTracker(unittest.TestCase):
                 with urllib.request.urlopen(req) as r:
                     boot = json.loads(r.read().decode("utf-8"))
                     self.assertEqual(boot["username"], "ali_app")
-                    self.assertEqual(boot["settings"]["currency"], "USD")
-                    self.assertEqual(boot["settings"]["cycle_day"], 1)
-                    self.assertEqual(boot["settings"]["weekend_rule"], "sat_sun")
-                    self.assertEqual(boot["settings"]["weekend_shift"], "none")
+                    self.assertEqual(boot["settings"]["currency"], config.DEFAULT_CURRENCY)
+                    self.assertEqual(boot["settings"]["cycle_day"], config.CYCLE_DAY)
+                    self.assertEqual(boot["settings"]["weekend_rule"], config.WEEKEND_RULE)
+                    self.assertEqual(boot["settings"]["weekend_shift"], config.WEEKEND_SHIFT)
                     self.assertTrue(boot["needs_cycle_setup"])
                     cycle_id = boot["selected_cycle"]["id"]
 
@@ -403,6 +405,116 @@ class TestSalaryTracker(unittest.TestCase):
                     self.assertIn("summary_text", ai_res)
                     self.assertIn("Food & Groceries", ai_res["summary_text"])
 
+                # Language & UI Customization via /api/settings
+                cust_req = urllib.request.Request(
+                    f"{base}/api/settings",
+                    data=json.dumps({
+                        "language": "ar",
+                        "ui_prefs": {
+                            "tabs": ["home", "savings"],
+                            "widgets": ["card_cash", "ious"],
+                            "onboarding_done": True,
+                            "tour_done": True,
+                        }
+                    }).encode("utf-8"),
+                    headers={"Authorization": f"Bearer {ali_token}", "Content-Type": "application/json"},
+                    method="POST"
+                )
+                with urllib.request.urlopen(cust_req) as r:
+                    cust_boot = json.loads(r.read().decode("utf-8"))
+                    self.assertEqual(cust_boot["settings"]["language"], "ar")
+                    self.assertEqual(cust_boot["settings"]["ui_prefs"]["tabs"], ["home", "savings"])
+                    self.assertTrue(cust_boot["settings"]["ui_prefs"]["onboarding_done"])
+                    self.assertTrue(cust_boot["settings"]["ui_prefs"]["tour_done"])
+
+                # Heartbeat ping
+                ping_req = urllib.request.Request(
+                    f"{base}/api/ping",
+                    data=b"{}",
+                    headers={"Authorization": f"Bearer {ali_token}", "Content-Type": "application/json"},
+                    method="POST"
+                )
+                with urllib.request.urlopen(ping_req) as r:
+                    self.assertTrue(json.loads(r.read().decode("utf-8"))["ok"])
+
+                # Ask AI (tab explanation without feedback + feature request captured as feedback)
+                import ai_assistant
+                orig_g = ai_assistant.GEMINI_API_KEY
+                orig_o = ai_assistant.OPENAI_API_KEY
+                ai_assistant.GEMINI_API_KEY = ""
+                ai_assistant.OPENAI_API_KEY = ""
+                try:
+                    ask_q_req = urllib.request.Request(
+                        f"{base}/api/ai-ask",
+                        data=json.dumps({
+                            "question": "Explain this tab",
+                            "tab_context": "savings",
+                            "language": "ar",
+                            "cycle_id": cycle_id
+                        }).encode("utf-8"),
+                        headers={"Authorization": f"Bearer {ali_token}", "Content-Type": "application/json"},
+                        method="POST"
+                    )
+                    with urllib.request.urlopen(ask_q_req) as r:
+                        ask_q_res = json.loads(r.read().decode("utf-8"))
+                        self.assertFalse(ask_q_res["feedback_saved"])
+                        self.assertIn("خزنة", ask_q_res["answer"])
+
+                    ask_fb_req = urllib.request.Request(
+                        f"{base}/api/ai-ask",
+                        data=json.dumps({
+                            "question": "Please add dark green theme option in settings",
+                            "tab_context": "home",
+                            "language": "en",
+                            "cycle_id": cycle_id
+                        }).encode("utf-8"),
+                        headers={"Authorization": f"Bearer {ali_token}", "Content-Type": "application/json"},
+                        method="POST"
+                    )
+                    with urllib.request.urlopen(ask_fb_req) as r:
+                        ask_fb_res = json.loads(r.read().decode("utf-8"))
+                        self.assertTrue(ask_fb_res["feedback_saved"])
+                        self.assertEqual(ask_fb_res["feedback_category"], "feature")
+                        fb_id = ask_fb_res["feedback_id"]
+                finally:
+                    ai_assistant.GEMINI_API_KEY = orig_g
+                    ai_assistant.OPENAI_API_KEY = orig_o
+
+                # Separate /admin page + Admin Auth + Overview + Mark feedback reviewed
+                with urllib.request.urlopen(f"{base}/admin") as r:
+                    admin_html = r.read().decode("utf-8")
+                    self.assertIn("Owner Admin Dashboard", admin_html)
+
+                adm_login_req = urllib.request.Request(
+                    f"{base}/api/admin/login",
+                    data=json.dumps({"password": "owner_secret_pw"}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST"
+                )
+                with urllib.request.urlopen(adm_login_req) as r:
+                    admin_tok = json.loads(r.read().decode("utf-8"))["token"]
+
+                adm_ov_req = urllib.request.Request(
+                    f"{base}/api/admin/overview",
+                    headers={"Authorization": f"Bearer {admin_tok}"}
+                )
+                with urllib.request.urlopen(adm_ov_req) as r:
+                    ov = json.loads(r.read().decode("utf-8"))
+                    self.assertGreaterEqual(ov["total_users"], 1)
+                    self.assertGreaterEqual(ov["online_now_count"], 1)
+                    self.assertGreaterEqual(ov["open_feedback_count"], 1)
+                    self.assertTrue(any(f["id"] == fb_id and f["username"] == "ali_app" for f in ov["feedback"]))
+
+                adm_fb_req = urllib.request.Request(
+                    f"{base}/api/admin/feedback",
+                    data=json.dumps({"feedback_id": fb_id, "status": "done"}).encode("utf-8"),
+                    headers={"Authorization": f"Bearer {admin_tok}", "Content-Type": "application/json"},
+                    method="POST"
+                )
+                with urllib.request.urlopen(adm_fb_req) as r:
+                    ov2 = json.loads(r.read().decode("utf-8"))
+                    self.assertTrue(any(f["id"] == fb_id and f["status"] == "done" for f in ov2["feedback"]))
+
                 # Savings Vault API: optional collect_cycle, custom deposit, goal, and delete
                 sav_req = urllib.request.Request(
                     f"{base}/api/savings",
@@ -512,6 +624,7 @@ class TestSalaryTracker(unittest.TestCase):
         finally:
             web_app.ALLOWED_USER_ID = orig_allowed
             web_app.TELEGRAM_BOT_TOKEN = orig_token
+            web_app.ADMIN_PASSWORD = orig_admin_pw
 
     def test_chart_generation(self):
         user_id = 999999

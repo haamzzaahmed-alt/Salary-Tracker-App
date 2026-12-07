@@ -16,9 +16,11 @@ from typing import Any, Dict, Optional, Tuple
 from urllib.parse import parse_qs, unquote, urlparse
 
 from config import (
+    ADMIN_PASSWORD,
     ALLOWED_USER_ID,
     BASE_DIR,
     CYCLE_DAY,
+    DEFAULT_LANGUAGE,
     PORT,
     TELEGRAM_BOT_TOKEN,
     WEB_APP_SECRET,
@@ -45,6 +47,7 @@ from database import (
     delete_transaction,
     delete_wallet_transfer,
     export_cycle_transactions_csv,
+    get_admin_overview,
     get_all_cycles,
     get_category_budgets,
     get_cycle_by_id,
@@ -64,15 +67,18 @@ from database import (
     register_web_user,
     set_category_budget,
     settle_iou,
+    touch_user_activity,
     update_cycle_dates,
     update_cycle_fixed_saving,
     update_cycle_salary,
+    update_feedback_status,
     update_user_setting,
     verify_user_web_pin,
 )
 from categories import detect_category
 from ai_summary import generate_ai_summary
 from ai_media import parse_receipt_or_voice_with_gemini
+from ai_assistant import ask_app_ai
 
 logger = logging.getLogger(__name__)
 STATIC_DIR = BASE_DIR / "static"
@@ -183,6 +189,61 @@ def verify_telegram_init_data(init_data: str) -> Optional[int]:
         return None
 
 
+def create_admin_token(ttl_seconds: int = 12 * 3600) -> str:
+    """Create a separate HMAC-SHA256 signed token for Owner / Admin Dashboard."""
+    exp = int(time.time()) + ttl_seconds
+    payload = json.dumps({"admin": True, "exp": exp}, separators=(",", ":")).encode("utf-8")
+    b64 = base64.urlsafe_b64encode(payload).decode("ascii").rstrip("=")
+    sig = hmac.new(_get_signing_secret(), b"admin:" + b64.encode("ascii"), hashlib.sha256).hexdigest()
+    return f"{b64}.{sig}"
+
+
+def verify_admin_token(token: str) -> bool:
+    if not token or "." not in token:
+        return False
+    try:
+        b64, sig = token.strip().split(".", 1)
+        expected_sig = hmac.new(_get_signing_secret(), b"admin:" + b64.encode("ascii"), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(sig, expected_sig):
+            return False
+        padded = b64 + "=" * (-len(b64) % 4)
+        data = json.loads(base64.urlsafe_b64decode(padded).decode("utf-8"))
+        return bool(data.get("admin")) and int(data.get("exp", 0)) >= int(time.time())
+    except Exception:
+        return False
+
+
+DEFAULT_UI_TABS = ["home", "dashboard", "statement", "savings"]
+DEFAULT_UI_WIDGETS = ["card_cash", "receipt_scan", "fixed_expenses", "budgets", "installments", "ious", "ai_summary", "trends"]
+
+
+def _parse_ui_prefs(raw: Any) -> Dict[str, Any]:
+    base = {
+        "tabs": list(DEFAULT_UI_TABS),
+        "widgets": list(DEFAULT_UI_WIDGETS),
+        "onboarding_done": False,
+        "tour_done": False,
+    }
+    if not raw:
+        return base
+    try:
+        obj = json.loads(raw) if isinstance(raw, str) else raw
+        if not isinstance(obj, dict):
+            return base
+        tabs = [t for t in obj.get("tabs", DEFAULT_UI_TABS) if t in DEFAULT_UI_TABS]
+        if "home" not in tabs:
+            tabs.insert(0, "home")
+        widgets = [w for w in obj.get("widgets", DEFAULT_UI_WIDGETS) if w in DEFAULT_UI_WIDGETS]
+        return {
+            "tabs": tabs,
+            "widgets": widgets,
+            "onboarding_done": bool(obj.get("onboarding_done", False)),
+            "tour_done": bool(obj.get("tour_done", False)),
+        }
+    except Exception:
+        return base
+
+
 def _resolve_active_cycle(user_id: int) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """Load user settings and return (settings, active_cycle) using user's cycle_day & weekend rules."""
     settings = get_or_create_user_settings(user_id)
@@ -210,6 +271,11 @@ def _apply_cycle_preferences(user_id: int, body: Dict[str, Any]) -> Tuple[bool, 
         curr = str(body["currency"]).strip().upper()[:6]
         if curr:
             update_user_setting(user_id, "currency", curr)
+    if "language" in body and str(body["language"]).lower() in ("en", "ar"):
+        update_user_setting(user_id, "language", str(body["language"]).lower())
+    if "ui_prefs" in body and isinstance(body["ui_prefs"], dict):
+        clean_prefs = _parse_ui_prefs(body["ui_prefs"])
+        update_user_setting(user_id, "ui_prefs", json.dumps(clean_prefs, separators=(",", ":")))
     if "weekend_rule" in body and str(body["weekend_rule"]).lower() in ("none", "sat_sun", "fri_sat"):
         update_user_setting(user_id, "weekend_rule", str(body["weekend_rule"]).lower())
         schedule_changed = True
@@ -246,6 +312,7 @@ def _apply_cycle_preferences(user_id: int, body: Dict[str, Any]) -> Tuple[bool, 
 
 def build_bootstrap_payload(user_id: int, requested_cycle_id: Optional[int] = None) -> Dict[str, Any]:
     """Assemble full app state for a user (synced with Telegram bot DB)."""
+    touch_user_activity(user_id)
     settings, active_cycle = _resolve_active_cycle(user_id)
 
     cycles = get_all_cycles(user_id)
@@ -295,12 +362,14 @@ def build_bootstrap_payload(user_id: int, requested_cycle_id: Optional[int] = No
         "needs_cycle_setup": (selected_cycle["id"] == active_cycle["id"] and float(summary["salary"]) == 0.0),
         "settings": {
             "currency": settings["currency"],
+            "language": settings.get("language") or DEFAULT_LANGUAGE,
             "cycle_day": int(settings["cycle_day"]),
             "weekend_rule": settings.get("weekend_rule", WEEKEND_RULE),
             "weekend_shift": settings["weekend_shift"],
             "notification_hour": int(settings["notification_hour"]),
             "savings_goal": float(settings.get("savings_goal") or 0.0),
             "has_pin": bool(settings.get("web_pin_hash")),
+            "ui_prefs": _parse_ui_prefs(settings.get("ui_prefs", "")),
         },
         "active_cycle_id": active_cycle["id"],
         "selected_cycle": {
@@ -399,6 +468,11 @@ class SalaryAppHTTPHandler(BaseHTTPRequestHandler):
             token = query_params["token"][0]
         return verify_session_token(token)
 
+    def _authenticate_admin(self) -> bool:
+        auth_header = self.headers.get("Authorization", "")
+        token = auth_header[7:].strip() if auth_header.startswith("Bearer ") else ""
+        return verify_admin_token(token)
+
     def do_OPTIONS(self):
         self.send_response(HTTPStatus.NO_CONTENT)
         self.send_header("Access-Control-Allow-Origin", "*")
@@ -434,6 +508,9 @@ class SalaryAppHTTPHandler(BaseHTTPRequestHandler):
         if path == "/" or path == "/index.html":
             self._serve_static("index.html", "text/html; charset=utf-8")
             return
+        if path == "/admin" or path == "/admin.html":
+            self._serve_static("admin.html", "text/html; charset=utf-8")
+            return
         if path == "/manifest.json":
             self._serve_static("manifest.json", "application/manifest+json; charset=utf-8")
             return
@@ -445,6 +522,13 @@ class SalaryAppHTTPHandler(BaseHTTPRequestHandler):
             return
 
         _ensure_db_ready()
+
+        if path == "/api/admin/overview":
+            if not self._authenticate_admin():
+                self._send_json(HTTPStatus.UNAUTHORIZED, {"error": "Admin unauthorized"})
+                return
+            self._send_json(HTTPStatus.OK, get_admin_overview(online_window_minutes=5))
+            return
 
         if path == "/api/bootstrap":
             uid = self._authenticate(qs)
@@ -489,6 +573,35 @@ class SalaryAppHTTPHandler(BaseHTTPRequestHandler):
             body = self._read_json()
         except Exception:
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid JSON"})
+            return
+
+        if path == "/api/admin/login":
+            if not ADMIN_PASSWORD:
+                self._send_json(
+                    HTTPStatus.SERVICE_UNAVAILABLE,
+                    {"error": "ADMIN_PASSWORD is not configured on the server. Set ADMIN_PASSWORD in .env or hosting environment variables."},
+                )
+                return
+            pw = str(body.get("password", "")).strip()
+            if not pw or not hmac.compare_digest(pw, ADMIN_PASSWORD):
+                self._send_json(HTTPStatus.UNAUTHORIZED, {"error": "Invalid admin password"})
+                return
+            self._send_json(HTTPStatus.OK, {"token": create_admin_token()})
+            return
+
+        if path == "/api/admin/feedback":
+            if not self._authenticate_admin():
+                self._send_json(HTTPStatus.UNAUTHORIZED, {"error": "Admin unauthorized"})
+                return
+            fid = body.get("feedback_id")
+            status_val = str(body.get("status", "")).strip().lower()
+            if not fid or status_val not in ("open", "reviewed", "done"):
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid feedback_id or status"})
+                return
+            if not update_feedback_status(int(fid), status_val):
+                self._send_json(HTTPStatus.NOT_FOUND, {"error": "Feedback not found"})
+                return
+            self._send_json(HTTPStatus.OK, get_admin_overview(online_window_minutes=5))
             return
 
         if path == "/api/auth/telegram":
@@ -560,6 +673,32 @@ class SalaryAppHTTPHandler(BaseHTTPRequestHandler):
         uid = self._authenticate()
         if uid is None:
             self._send_json(HTTPStatus.UNAUTHORIZED, {"error": "Unauthorized"})
+            return
+
+        if path == "/api/ping":
+            touch_user_activity(uid)
+            self._send_json(HTTPStatus.OK, {"ok": True})
+            return
+
+        if path == "/api/ai-ask":
+            touch_user_activity(uid)
+            question = str(body.get("question", "")).strip()
+            tab_ctx = str(body.get("tab_context", "home")).strip().lower()
+            lang = str(body.get("language", "")).strip().lower()
+            force_fb = bool(body.get("force_feedback", False))
+            cid_raw = body.get("cycle_id")
+            cid = int(cid_raw) if cid_raw and str(cid_raw).isdigit() else None
+            uname = get_web_username(uid) or f"Telegram #{uid}"
+            result = ask_app_ai(
+                user_id=uid,
+                username=uname,
+                question=question,
+                tab_context=tab_ctx,
+                language=lang,
+                force_feedback=force_fb,
+                cycle_id=cid,
+            )
+            self._send_json(HTTPStatus.OK, result)
             return
 
         if path == "/api/auth/password":

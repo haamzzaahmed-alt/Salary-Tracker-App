@@ -4,14 +4,16 @@ import csv
 import io
 import hmac
 import hashlib
+import json
 import sqlite3
 import contextlib
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Optional, List, Dict, Any
 from config import (
     DB_PATH,
     DATABASE_URL,
     DEFAULT_CURRENCY,
+    DEFAULT_LANGUAGE,
     CYCLE_DAY,
     WEEKEND_RULE,
     WEEKEND_SHIFT,
@@ -104,6 +106,7 @@ def init_db():
             CREATE TABLE IF NOT EXISTS user_settings (
                 user_id BIGINT PRIMARY KEY,
                 currency TEXT NOT NULL DEFAULT 'USD',
+                language TEXT NOT NULL DEFAULT 'en',
                 cycle_day INTEGER NOT NULL DEFAULT 1,
                 weekend_rule TEXT NOT NULL DEFAULT 'sat_sun',
                 weekend_shift TEXT NOT NULL DEFAULT 'none',
@@ -113,6 +116,8 @@ def init_db():
                 last_prompted_cycle TEXT DEFAULT NULL,
                 last_wrapup_cycle TEXT DEFAULT NULL,
                 savings_goal REAL NOT NULL DEFAULT 0.0,
+                ui_prefs TEXT NOT NULL DEFAULT '',
+                last_seen_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
         """)
@@ -248,9 +253,28 @@ def init_db():
             );
         """)
 
+        # User Feedback & AI Feature Notes Table
+        cursor.execute(f"""
+            CREATE TABLE IF NOT EXISTS user_feedback (
+                id {pk},
+                user_id BIGINT NOT NULL,
+                username TEXT NOT NULL DEFAULT '',
+                category TEXT NOT NULL DEFAULT 'feedback',
+                tab_context TEXT NOT NULL DEFAULT 'home',
+                user_message TEXT NOT NULL,
+                ai_note TEXT NOT NULL DEFAULT '',
+                ai_reply TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'open',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+        """)
+
         # Safe migrations for existing databases created before upgrades
         if pg:
             cursor.execute("ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS weekend_rule TEXT NOT NULL DEFAULT 'sat_sun';")
+            cursor.execute("ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS language TEXT NOT NULL DEFAULT 'en';")
+            cursor.execute("ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS ui_prefs TEXT NOT NULL DEFAULT '';")
+            cursor.execute("ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;")
             cursor.execute("ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS savings_goal REAL NOT NULL DEFAULT 0.0;")
             cursor.execute("ALTER TABLE cycles ADD COLUMN IF NOT EXISTS fixed_saving REAL NOT NULL DEFAULT 0.0;")
             cursor.execute("ALTER TABLE transactions ADD COLUMN IF NOT EXISTS payment_method TEXT NOT NULL DEFAULT 'card';")
@@ -259,6 +283,9 @@ def init_db():
             existing_cols = {row["name"] for row in cursor.fetchall()}
             migrations = {
                 "weekend_rule": "TEXT NOT NULL DEFAULT 'sat_sun'",
+                "language": "TEXT NOT NULL DEFAULT 'en'",
+                "ui_prefs": "TEXT NOT NULL DEFAULT ''",
+                "last_seen_at": "TIMESTAMP DEFAULT CURRENT_TIMESTAMP",
                 "web_pin_hash": "TEXT DEFAULT NULL",
                 "last_prompted_cycle": "TEXT DEFAULT NULL",
                 "last_wrapup_cycle": "TEXT DEFAULT NULL",
@@ -400,10 +427,20 @@ def get_or_create_user_settings(user_id: int) -> Dict[str, Any]:
             _execute(
                 cursor,
                 """
-                INSERT INTO user_settings (user_id, currency, cycle_day, weekend_rule, weekend_shift, notification_hour, notification_minute)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO user_settings (user_id, currency, language, cycle_day, weekend_rule, weekend_shift, notification_hour, notification_minute, last_seen_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (user_id, DEFAULT_CURRENCY, CYCLE_DAY, WEEKEND_RULE, WEEKEND_SHIFT, NOTIFICATION_HOUR, NOTIFICATION_MINUTE)
+                (
+                    user_id,
+                    DEFAULT_CURRENCY,
+                    DEFAULT_LANGUAGE,
+                    CYCLE_DAY,
+                    WEEKEND_RULE,
+                    WEEKEND_SHIFT,
+                    NOTIFICATION_HOUR,
+                    NOTIFICATION_MINUTE,
+                    datetime.now(timezone.utc).replace(tzinfo=None).strftime("%Y-%m-%d %H:%M:%S"),
+                )
             )
             conn.commit()
             _execute(cursor, "SELECT * FROM user_settings WHERE user_id = ?", (user_id,))
@@ -420,6 +457,7 @@ def get_all_users() -> List[Dict[str, Any]]:
 def update_user_setting(user_id: int, key: str, value: Any):
     allowed_keys = [
         'currency',
+        'language',
         'cycle_day',
         'weekend_rule',
         'weekend_shift',
@@ -428,6 +466,7 @@ def update_user_setting(user_id: int, key: str, value: Any):
         'last_prompted_cycle',
         'last_wrapup_cycle',
         'savings_goal',
+        'ui_prefs',
     ]
     if key not in allowed_keys:
         raise ValueError(f"Invalid setting key: {key}")
@@ -1334,3 +1373,182 @@ def get_multi_month_trends(user_id: int, limit: int = 6) -> List[Dict[str, Any]]
             "remaining_balance": round(float(s.get("remaining_balance", 0.0)), 2),
         })
     return trends
+
+
+# --- ACTIVITY TRACKING, FEEDBACK NOTES & OWNER ANALYTICS ---
+
+def _utc_now_str() -> str:
+    return datetime.now(timezone.utc).replace(tzinfo=None).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _parse_utc_ts(val: Any) -> Optional[datetime]:
+    if not val:
+        return None
+    if isinstance(val, datetime):
+        return val.replace(tzinfo=None)
+    s = str(val).strip().replace("T", " ")
+    for fmt_str in ("%Y-%m-%d %H:%M:%S.%f", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(s[:26], fmt_str)
+        except ValueError:
+            continue
+    return None
+
+
+def touch_user_activity(user_id: int):
+    """Record latest activity timestamp for online presence tracking."""
+    get_or_create_user_settings(user_id)
+    now_str = _utc_now_str()
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        _execute(cursor, "UPDATE user_settings SET last_seen_at = ? WHERE user_id = ?", (now_str, user_id))
+
+
+def add_user_feedback(
+    user_id: int,
+    username: str,
+    category: str,
+    tab_context: str,
+    user_message: str,
+    ai_note: str = "",
+    ai_reply: str = "",
+) -> int:
+    clean_cat = (category or "feedback").strip().lower()
+    if clean_cat not in ("feature", "bug", "feedback", "question"):
+        clean_cat = "feedback"
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        return _insert_returning_id(
+            cursor,
+            """
+            INSERT INTO user_feedback (user_id, username, category, tab_context, user_message, ai_note, ai_reply, status, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?)
+            """,
+            (
+                int(user_id),
+                (username or f"User {user_id}").strip(),
+                clean_cat,
+                (tab_context or "home").strip()[:40],
+                user_message.strip(),
+                ai_note.strip(),
+                ai_reply.strip(),
+                _utc_now_str(),
+            ),
+        )
+
+
+def list_user_feedback(status_filter: Optional[str] = None, limit: int = 100) -> List[Dict[str, Any]]:
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        if status_filter and status_filter in ("open", "reviewed", "done"):
+            _execute(
+                cursor,
+                "SELECT * FROM user_feedback WHERE status = ? ORDER BY id DESC LIMIT ?",
+                (status_filter, int(limit)),
+            )
+        else:
+            _execute(cursor, "SELECT * FROM user_feedback ORDER BY id DESC LIMIT ?", (int(limit),))
+        return [_row_to_dict(r) for r in cursor.fetchall()]
+
+
+def update_feedback_status(feedback_id: int, status: str) -> bool:
+    clean = (status or "").strip().lower()
+    if clean not in ("open", "reviewed", "done"):
+        raise ValueError("Invalid feedback status")
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        _execute(cursor, "UPDATE user_feedback SET status = ? WHERE id = ?", (clean, int(feedback_id)))
+        return cursor.rowcount > 0
+
+
+def get_admin_overview(online_window_minutes: int = 5) -> Dict[str, Any]:
+    """Return user counts, live online status, usage totals, and recorded AI feedback."""
+    now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+    online_cutoff = now_utc - timedelta(minutes=online_window_minutes)
+    day_cutoff = now_utc - timedelta(hours=24)
+
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        _execute(cursor, "SELECT user_id, currency, language, cycle_day, last_seen_at, updated_at FROM user_settings ORDER BY updated_at DESC")
+        settings_rows = [_row_to_dict(r) for r in cursor.fetchall()]
+
+        _execute(cursor, "SELECT id, username, created_at FROM web_users")
+        web_map = {-int(r["id"]): dict(r) for r in cursor.fetchall()}
+
+        _execute(cursor, "SELECT user_id, COUNT(*) AS cnt FROM cycles GROUP BY user_id")
+        cycle_counts = {int(r["user_id"]): int(r["cnt"]) for r in cursor.fetchall()}
+
+        _execute(cursor, "SELECT user_id, COUNT(*) AS cnt FROM transactions GROUP BY user_id")
+        tx_counts = {int(r["user_id"]): int(r["cnt"]) for r in cursor.fetchall()}
+
+        _execute(cursor, "SELECT COUNT(*) AS cnt FROM cycles")
+        total_cycles = int(cursor.fetchone()["cnt"])
+
+        _execute(cursor, "SELECT COUNT(*) AS cnt FROM transactions")
+        total_transactions = int(cursor.fetchone()["cnt"])
+
+    feedback_list = list_user_feedback(limit=150)
+    open_feedback_count = sum(1 for f in feedback_list if f.get("status") == "open")
+
+    users_summary: List[Dict[str, Any]] = []
+    seen_uids = set()
+    online_now = 0
+    active_24h = 0
+
+    for row in settings_rows:
+        uid = int(row["user_id"])
+        seen_uids.add(uid)
+        last_dt = _parse_utc_ts(row.get("last_seen_at")) or _parse_utc_ts(row.get("updated_at"))
+        is_online = bool(last_dt and last_dt >= online_cutoff)
+        is_24h = bool(last_dt and last_dt >= day_cutoff)
+        if is_online:
+            online_now += 1
+        if is_24h:
+            active_24h += 1
+        web_info = web_map.get(uid)
+        users_summary.append({
+            "user_id": uid,
+            "username": web_info["username"] if web_info else f"Telegram #{uid}",
+            "account_type": "web" if uid < 0 else "telegram",
+            "currency": row.get("currency", DEFAULT_CURRENCY),
+            "language": row.get("language", DEFAULT_LANGUAGE),
+            "cycle_day": int(row.get("cycle_day", CYCLE_DAY)),
+            "is_online": is_online,
+            "last_seen_at": str(row.get("last_seen_at") or row.get("updated_at") or ""),
+            "cycles_count": cycle_counts.get(uid, 0),
+            "transactions_count": tx_counts.get(uid, 0),
+        })
+
+    for uid, w in web_map.items():
+        if uid not in seen_uids:
+            users_summary.append({
+                "user_id": uid,
+                "username": w["username"],
+                "account_type": "web",
+                "currency": DEFAULT_CURRENCY,
+                "language": DEFAULT_LANGUAGE,
+                "cycle_day": CYCLE_DAY,
+                "is_online": False,
+                "last_seen_at": str(w.get("created_at") or ""),
+                "cycles_count": cycle_counts.get(uid, 0),
+                "transactions_count": tx_counts.get(uid, 0),
+            })
+
+    users_summary.sort(key=lambda u: (not u["is_online"], u["last_seen_at"]))
+    web_count = sum(1 for u in users_summary if u["account_type"] == "web")
+    tg_count = sum(1 for u in users_summary if u["account_type"] == "telegram")
+
+    return {
+        "total_users": len(users_summary),
+        "web_users_count": web_count,
+        "telegram_users_count": tg_count,
+        "online_now_count": online_now,
+        "active_24h_count": active_24h,
+        "online_window_minutes": online_window_minutes,
+        "total_cycles": total_cycles,
+        "total_transactions": total_transactions,
+        "open_feedback_count": open_feedback_count,
+        "total_feedback_count": len(feedback_list),
+        "users": users_summary,
+        "feedback": feedback_list,
+    }
