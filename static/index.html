@@ -480,7 +480,7 @@
     /* Modals */
     .modal-backdrop {
       position: fixed; inset: 0; background: rgba(6, 8, 14, 0.8);
-      display: none; justify-content: center; align-items: flex-end; z-index: 30;
+      display: none; justify-content: center; align-items: flex-end; z-index: 120;
     }
     .modal-backdrop.open { display: flex; }
     .modal {
@@ -509,13 +509,14 @@
     .account-switch-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .lang-pill-bar { display: flex; justify-content: flex-end; gap: 6px; margin-bottom: 4px; }
     .fab-ai {
-      position: fixed; bottom: 76px; right: 16px; z-index: 80;
+      position: fixed; bottom: 76px; right: 16px; z-index: 20;
       background: linear-gradient(135deg, #6c5ce7, #5ce1e6);
       color: #09101c; border: none; border-radius: 999px;
       padding: 10px 14px; font-size: 12px; font-weight: 800;
       box-shadow: 0 8px 22px rgba(92, 225, 230, 0.32);
       cursor: pointer; display: flex; align-items: center; gap: 6px;
     }
+    .app-shell:has(.modal-backdrop.open) .fab-ai { display: none !important; }
     [dir="rtl"] .fab-ai { right: auto; left: 16px; }
     @media (min-width: 540px) {
       .fab-ai { position: absolute; bottom: 76px; right: 16px; }
@@ -608,7 +609,6 @@
         </div>
         <div class="header-actions">
           <select id="monthSelect" class="month-select" onchange="switchMonth(this.value)"></select>
-          <button id="langToggleBtn" class="icon-btn" onclick="toggleLanguageQuick()" title="Language">🌐 AR</button>
           <button class="icon-btn" onclick="openSetupModal()" title="Cycle & Fixed Setup">💵</button>
           <button class="icon-btn" onclick="openSettingsModal()" title="Settings">⚙️</button>
         </div>
@@ -944,10 +944,11 @@
         </div>
         <div>
           <label id="lblSetLang" class="field-label">Language</label>
-          <select id="setLanguage" class="cat-select">
-            <option value="en">English</option>
-            <option value="ar">العربية (Arabic)</option>
-          </select>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+            <button id="btnSetLangEn" type="button" class="toggle-card" style="justify-content:center;" onclick="selectSettingsLanguage('en')">🇺🇸 English</button>
+            <button id="btnSetLangAr" type="button" class="toggle-card" style="justify-content:center;" onclick="selectSettingsLanguage('ar')">🇪🇬 العربية</button>
+          </div>
+          <input id="setLanguage" type="hidden" value="en" />
         </div>
         <div>
           <label id="lblSetCurr" class="field-label">Currency (e.g. USD, EUR, GBP, EGP, SAR)</label>
@@ -2371,13 +2372,29 @@
 
     function openSettingsModal() {
       const s = appState.settings;
-      document.getElementById("setLanguage").value = s.language || "en";
+      const curLang = (s.language || "en").toLowerCase();
+      document.getElementById("setLanguage").value = curLang;
+      document.getElementById("btnSetLangEn").classList.toggle("active", curLang === "en");
+      document.getElementById("btnSetLangAr").classList.toggle("active", curLang === "ar");
       document.getElementById("setCurrency").value = s.currency;
       document.getElementById("setCycleDay").value = s.cycle_day;
       document.getElementById("setWeekendRule").value = s.weekend_rule || "sat_sun";
       document.getElementById("setWeekendShift").value = s.weekend_shift || "none";
       document.getElementById("passwordSection").style.display = appState.is_standalone ? "flex" : "none";
       document.getElementById("settingsModal").classList.add("open");
+    }
+
+    async function selectSettingsLanguage(lang) {
+      const clean = lang === "ar" ? "ar" : "en";
+      document.getElementById("setLanguage").value = clean;
+      document.getElementById("btnSetLangEn").classList.toggle("active", clean === "en");
+      document.getElementById("btnSetLangAr").classList.toggle("active", clean === "ar");
+      if (!appState) { applyLanguage(clean); return; }
+      try {
+        appState = await api("/api/settings", { method: "POST", body: JSON.stringify({ language: clean }) });
+        rememberCurrentAccount();
+        renderAll();
+      } catch (e) { alert(e.message); }
     }
 
     async function saveSettings() {
