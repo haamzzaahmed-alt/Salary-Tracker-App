@@ -41,6 +41,7 @@ from database import (
     collect_all_months_savings,
     collect_cycle_savings,
     copy_fixed_expenses,
+    db_session,
     delete_installment,
     delete_iou,
     delete_savings_entry,
@@ -73,6 +74,7 @@ from database import (
     update_cycle_salary,
     update_feedback_status,
     update_user_setting,
+    update_user_settings,
     verify_user_web_pin,
 )
 from categories import detect_category
@@ -93,7 +95,8 @@ def _ensure_db_ready():
         return
     with _DB_INIT_LOCK:
         if not _DB_INITIALIZED:
-            init_db()
+            with db_session():
+                init_db()
             _DB_INITIALIZED = True
 
 
@@ -244,9 +247,10 @@ def _parse_ui_prefs(raw: Any) -> Dict[str, Any]:
         return base
 
 
-def _resolve_active_cycle(user_id: int) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+def _resolve_active_cycle(user_id: int, settings: Optional[Dict[str, Any]] = None) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """Load user settings and return (settings, active_cycle) using user's cycle_day & weekend rules."""
-    settings = get_or_create_user_settings(user_id)
+    if settings is None:
+        settings = get_or_create_user_settings(user_id)
     shift_dir = settings.get("weekend_shift", WEEKEND_SHIFT)
     cycle_day = int(settings.get("cycle_day", CYCLE_DAY))
     weekend_rule = settings.get("weekend_rule", WEEKEND_RULE)
@@ -265,36 +269,38 @@ def _resolve_active_cycle(user_id: int) -> Tuple[Dict[str, Any], Dict[str, Any]]
 
 
 def _apply_cycle_preferences(user_id: int, body: Dict[str, Any]) -> Tuple[bool, Optional[Dict[str, Any]]]:
-    """Update user cycle/account preferences and refresh active cycle dates if schedule changed."""
+    """Update user cycle/account preferences in one batch UPDATE and refresh active cycle dates if changed."""
+    updates: Dict[str, Any] = {}
     schedule_changed = False
     if "currency" in body:
         curr = str(body["currency"]).strip().upper()[:6]
         if curr:
-            update_user_setting(user_id, "currency", curr)
+            updates["currency"] = curr
     if "language" in body and str(body["language"]).lower() in ("en", "ar"):
-        update_user_setting(user_id, "language", str(body["language"]).lower())
+        updates["language"] = str(body["language"]).lower()
     if "ui_prefs" in body and isinstance(body["ui_prefs"], dict):
         clean_prefs = _parse_ui_prefs(body["ui_prefs"])
-        update_user_setting(user_id, "ui_prefs", json.dumps(clean_prefs, separators=(",", ":")))
+        updates["ui_prefs"] = json.dumps(clean_prefs, separators=(",", ":"))
     if "weekend_rule" in body and str(body["weekend_rule"]).lower() in ("none", "sat_sun", "fri_sat"):
-        update_user_setting(user_id, "weekend_rule", str(body["weekend_rule"]).lower())
+        updates["weekend_rule"] = str(body["weekend_rule"]).lower()
         schedule_changed = True
     if "weekend_shift" in body and str(body["weekend_shift"]).lower() in ("none", "previous", "next"):
-        update_user_setting(user_id, "weekend_shift", str(body["weekend_shift"]).lower())
+        updates["weekend_shift"] = str(body["weekend_shift"]).lower()
         schedule_changed = True
     if "cycle_day" in body:
         try:
-            c_day = max(1, min(28, int(body["cycle_day"])))
-            update_user_setting(user_id, "cycle_day", c_day)
+            updates["cycle_day"] = max(1, min(28, int(body["cycle_day"])))
             schedule_changed = True
         except (TypeError, ValueError):
             pass
     if "notification_hour" in body:
         try:
-            nh = max(0, min(23, int(body["notification_hour"])))
-            update_user_setting(user_id, "notification_hour", nh)
+            updates["notification_hour"] = max(0, min(23, int(body["notification_hour"])))
         except (TypeError, ValueError):
             pass
+
+    if updates:
+        update_user_settings(user_id, updates)
 
     if not schedule_changed:
         return False, None
@@ -311,9 +317,10 @@ def _apply_cycle_preferences(user_id: int, body: Dict[str, Any]) -> Tuple[bool, 
 
 
 def build_bootstrap_payload(user_id: int, requested_cycle_id: Optional[int] = None) -> Dict[str, Any]:
-    """Assemble full app state for a user (synced with Telegram bot DB)."""
+    """Assemble full app state for a user (reusing cached summaries & single DB session)."""
     touch_user_activity(user_id)
-    settings, active_cycle = _resolve_active_cycle(user_id)
+    settings = get_or_create_user_settings(user_id)
+    settings, active_cycle = _resolve_active_cycle(user_id, settings=settings)
 
     cycles = get_all_cycles(user_id)
     selected_cycle = None
@@ -326,6 +333,8 @@ def build_bootstrap_payload(user_id: int, requested_cycle_id: Optional[int] = No
         selected_cycle = active_cycle
 
     summary = get_cycle_summary(selected_cycle["id"])
+    cycle_summaries: Dict[int, Dict[str, Any]] = {int(selected_cycle["id"]): summary}
+
     sel_start = date.fromisoformat(selected_cycle["cycle_start"])
     sel_end = date.fromisoformat(selected_cycle["cycle_end"])
     days_passed, days_remaining, total_days, pct_time = get_cycle_progress(sel_start, sel_end)
@@ -340,7 +349,13 @@ def build_bootstrap_payload(user_id: int, requested_cycle_id: Optional[int] = No
             "is_active": c["id"] == active_cycle["id"],
         })
 
-    savings_data = get_savings_overview(user_id, active_cycle_id=active_cycle["id"])
+    savings_data = get_savings_overview(
+        user_id,
+        active_cycle_id=active_cycle["id"],
+        cycles=cycles,
+        cycle_summaries=cycle_summaries,
+        settings=settings,
+    )
     for item in savings_data["monthly_breakdown"]:
         item["month_name"] = get_month_name(item["month_key"])
     for item in savings_data["collectible_cycles"]:
@@ -349,7 +364,12 @@ def build_bootstrap_payload(user_id: int, requested_cycle_id: Optional[int] = No
         entry["month_name"] = get_month_name(entry["month_key"]) if entry.get("month_key") else "General Vault"
 
     ious_data = get_ious(user_id)
-    trends_data = get_multi_month_trends(user_id, limit=6)
+    trends_data = get_multi_month_trends(
+        user_id,
+        limit=6,
+        cycles=cycles,
+        cycle_summaries=cycle_summaries,
+    )
     for t in trends_data:
         t["month_name"] = get_month_name(t["month_key"])
     for inst in summary["installments_list"]:
@@ -531,58 +551,61 @@ class SalaryAppHTTPHandler(BaseHTTPRequestHandler):
             return
 
         _ensure_db_ready()
+        with db_session():
+            if path == "/api/admin/overview":
+                if not self._authenticate_admin():
+                    self._send_json(HTTPStatus.UNAUTHORIZED, {"error": "Admin unauthorized"})
+                    return
+                self._send_json(HTTPStatus.OK, get_admin_overview(online_window_minutes=5))
+                return
 
-        if path == "/api/admin/overview":
-            if not self._authenticate_admin():
-                self._send_json(HTTPStatus.UNAUTHORIZED, {"error": "Admin unauthorized"})
+            if path == "/api/bootstrap":
+                uid = self._authenticate(qs)
+                if uid is None:
+                    self._send_json(HTTPStatus.UNAUTHORIZED, {"error": "Unauthorized"})
+                    return
+                req_cycle = None
+                if "cycle_id" in qs and qs["cycle_id"][0].isdigit():
+                    req_cycle = int(qs["cycle_id"][0])
+                self._send_json(HTTPStatus.OK, build_bootstrap_payload(uid, req_cycle))
                 return
-            self._send_json(HTTPStatus.OK, get_admin_overview(online_window_minutes=5))
-            return
 
-        if path == "/api/bootstrap":
-            uid = self._authenticate(qs)
-            if uid is None:
-                self._send_json(HTTPStatus.UNAUTHORIZED, {"error": "Unauthorized"})
+            if path == "/api/export":
+                uid = self._authenticate(qs)
+                if uid is None:
+                    self._send_json(HTTPStatus.UNAUTHORIZED, {"error": "Unauthorized"})
+                    return
+                cid_str = qs.get("cycle_id", [""])[0]
+                if not cid_str.isdigit():
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Missing cycle_id"})
+                    return
+                cycle = get_cycle_by_id(int(cid_str))
+                if not cycle or int(cycle["user_id"]) != int(uid):
+                    self._send_json(HTTPStatus.NOT_FOUND, {"error": "Cycle not found"})
+                    return
+                csv_text = export_cycle_transactions_csv(cycle["id"])
+                self._send_bytes(
+                    HTTPStatus.OK,
+                    "text/csv; charset=utf-8",
+                    csv_text.encode("utf-8-sig"),
+                    extra_headers={"Content-Disposition": f'attachment; filename="salary_statement_{cycle["month_key"]}.csv"'},
+                )
                 return
-            req_cycle = None
-            if "cycle_id" in qs and qs["cycle_id"][0].isdigit():
-                req_cycle = int(qs["cycle_id"][0])
-            self._send_json(HTTPStatus.OK, build_bootstrap_payload(uid, req_cycle))
-            return
 
-        if path == "/api/export":
-            uid = self._authenticate(qs)
-            if uid is None:
-                self._send_json(HTTPStatus.UNAUTHORIZED, {"error": "Unauthorized"})
-                return
-            cid_str = qs.get("cycle_id", [""])[0]
-            if not cid_str.isdigit():
-                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Missing cycle_id"})
-                return
-            cycle = get_cycle_by_id(int(cid_str))
-            if not cycle or int(cycle["user_id"]) != int(uid):
-                self._send_json(HTTPStatus.NOT_FOUND, {"error": "Cycle not found"})
-                return
-            csv_text = export_cycle_transactions_csv(cycle["id"])
-            self._send_bytes(
-                HTTPStatus.OK,
-                "text/csv; charset=utf-8",
-                csv_text.encode("utf-8-sig"),
-                extra_headers={"Content-Disposition": f'attachment; filename="salary_statement_{cycle["month_key"]}.csv"'},
-            )
-            return
-
-        self._send_json(HTTPStatus.NOT_FOUND, {"error": "Not found"})
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": "Not found"})
 
     def do_POST(self):
-        _ensure_db_ready()
         path, _ = self._parse_request_path()
-
         try:
             body = self._read_json()
         except Exception:
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid JSON"})
             return
+        _ensure_db_ready()
+        with db_session():
+            self._handle_post(path, body)
+
+    def _handle_post(self, path: str, body: Dict[str, Any]):
 
         if path == "/api/admin/login":
             if not ADMIN_PASSWORD:
@@ -1094,6 +1117,10 @@ class SalaryAppHTTPHandler(BaseHTTPRequestHandler):
     def do_DELETE(self):
         _ensure_db_ready()
         path, qs = self._parse_request_path()
+        with db_session():
+            self._handle_delete(path, qs)
+
+    def _handle_delete(self, path: str, qs: Dict[str, list]):
         uid = self._authenticate(qs)
         if uid is None:
             self._send_json(HTTPStatus.UNAUTHORIZED, {"error": "Unauthorized"})

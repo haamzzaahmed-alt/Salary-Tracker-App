@@ -6,6 +6,7 @@ import hmac
 import hashlib
 import json
 import sqlite3
+import threading
 import contextlib
 from datetime import datetime, timedelta, timezone
 from typing import Optional, List, Dict, Any
@@ -48,13 +49,67 @@ def _row_to_dict(row: Any) -> Optional[Dict[str, Any]]:
             d[k] = v.strftime("%Y-%m-%d %H:%M:%S")
     return d
 
+_DB_TLS = threading.local()
+
+def _get_or_open_pg_conn(url: str, validate_if_cached: bool = False):
+    """Reuse a thread-local warm PostgreSQL connection (reconnecting transparently if dropped)."""
+    import psycopg
+    from psycopg.rows import dict_row
+
+    cached = getattr(_DB_TLS, "pg_conn", None)
+    cached_url = getattr(_DB_TLS, "pg_url", None)
+    if cached is not None and cached_url == url and not getattr(cached, "closed", True):
+        try:
+            if cached.info.transaction_status == psycopg.pq.TransactionStatus.INERROR:
+                cached.rollback()
+            if validate_if_cached:
+                cached.execute("SELECT 1")
+                cached.commit()
+            return cached
+        except Exception:
+            try:
+                cached.close()
+            except Exception:
+                pass
+            _DB_TLS.pg_conn = None
+
+    conn = psycopg.connect(url, row_factory=dict_row, connect_timeout=10)
+    _DB_TLS.pg_conn = conn
+    _DB_TLS.pg_url = url
+    return conn
+
 @contextlib.contextmanager
-def get_connection():
-    """Context manager yielding a DB connection (PostgreSQL if DATABASE_URL set, else SQLite)."""
+def db_session():
+    """Request-scoped DB connection session reusing a single connection across all queries."""
+    existing = getattr(_DB_TLS, "active_conn", None)
+    if existing is not None:
+        yield existing
+        return
+
     if is_postgres():
-        import psycopg
-        from psycopg.rows import dict_row
-        conn = psycopg.connect(_get_db_url(), row_factory=dict_row)
+        conn = _get_or_open_pg_conn(_get_db_url(), validate_if_cached=True)
+        _DB_TLS.active_conn = conn
+        try:
+            yield conn
+            conn.commit()
+        except Exception:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+            if getattr(conn, "closed", False):
+                _DB_TLS.pg_conn = None
+            raise
+        finally:
+            _DB_TLS.active_conn = None
+    else:
+        db_path = _get_sqlite_path()
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(db_path, check_same_thread=False, timeout=15.0)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys = ON;")
+        conn.execute("PRAGMA journal_mode = WAL;")
+        _DB_TLS.active_conn = conn
         try:
             yield conn
             conn.commit()
@@ -62,7 +117,30 @@ def get_connection():
             conn.rollback()
             raise
         finally:
+            _DB_TLS.active_conn = None
             conn.close()
+
+@contextlib.contextmanager
+def get_connection():
+    """Context manager yielding a DB connection (reuses active db_session or cached Postgres socket)."""
+    active = getattr(_DB_TLS, "active_conn", None)
+    if active is not None:
+        yield active
+        return
+
+    if is_postgres():
+        conn = _get_or_open_pg_conn(_get_db_url(), validate_if_cached=True)
+        try:
+            yield conn
+            conn.commit()
+        except Exception:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+            if getattr(conn, "closed", False):
+                _DB_TLS.pg_conn = None
+            raise
     else:
         db_path = _get_sqlite_path()
         db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -305,6 +383,19 @@ def init_db():
             if "payment_method" not in tx_cols:
                 cursor.execute("ALTER TABLE transactions ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'card';")
 
+        # Performance indexes for per-user and per-cycle lookups
+        for idx_sql in (
+            "CREATE INDEX IF NOT EXISTS idx_cycles_user_month ON cycles(user_id, month_key)",
+            "CREATE INDEX IF NOT EXISTS idx_fixed_cycle ON fixed_expenses(cycle_id)",
+            "CREATE INDEX IF NOT EXISTS idx_tx_cycle ON transactions(cycle_id, id)",
+            "CREATE INDEX IF NOT EXISTS idx_tx_user ON transactions(user_id)",
+            "CREATE INDEX IF NOT EXISTS idx_wt_cycle ON wallet_transfers(cycle_id)",
+            "CREATE INDEX IF NOT EXISTS idx_sav_user_cycle ON savings(user_id, cycle_id)",
+            "CREATE INDEX IF NOT EXISTS idx_ious_user ON ious(user_id, settled)",
+            "CREATE INDEX IF NOT EXISTS idx_inst_user ON installments(user_id)",
+        ):
+            cursor.execute(idx_sql)
+
         conn.commit()
 
 # --- PASSWORD / PIN HASHING & AUTH HELPERS ---
@@ -454,8 +545,9 @@ def get_all_users() -> List[Dict[str, Any]]:
         _execute(cursor, "SELECT * FROM user_settings WHERE user_id > 0")
         return [_row_to_dict(r) for r in cursor.fetchall()]
 
-def update_user_setting(user_id: int, key: str, value: Any):
-    allowed_keys = [
+def update_user_settings(user_id: int, updates: Dict[str, Any]):
+    """Batch-update multiple user settings in a single query."""
+    allowed_keys = {
         'currency',
         'language',
         'cycle_day',
@@ -467,13 +559,25 @@ def update_user_setting(user_id: int, key: str, value: Any):
         'last_wrapup_cycle',
         'savings_goal',
         'ui_prefs',
-    ]
-    if key not in allowed_keys:
-        raise ValueError(f"Invalid setting key: {key}")
+    }
+    clean = {k: v for k, v in updates.items() if k in allowed_keys}
+    if not clean:
+        return
     get_or_create_user_settings(user_id)
+    set_clauses = ", ".join(f"{k} = ?" for k in clean)
+    params = tuple(clean.values()) + (user_id,)
     with get_connection() as conn:
         cursor = conn.cursor()
-        _execute(cursor, f"UPDATE user_settings SET {key} = ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?", (value, user_id))
+        _execute(cursor, f"UPDATE user_settings SET {set_clauses}, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?", params)
+
+def update_user_setting(user_id: int, key: str, value: Any):
+    if key not in (
+        'currency', 'language', 'cycle_day', 'weekend_rule', 'weekend_shift',
+        'notification_hour', 'notification_minute', 'last_prompted_cycle',
+        'last_wrapup_cycle', 'savings_goal', 'ui_prefs',
+    ):
+        raise ValueError(f"Invalid setting key: {key}")
+    update_user_settings(user_id, {key: value})
 
 # --- CYCLES ---
 
@@ -964,9 +1068,15 @@ def get_savings_entries(user_id: int, limit: int = 100) -> List[Dict[str, Any]]:
         return [_row_to_dict(r) for r in cursor.fetchall()]
 
 
-def get_savings_overview(user_id: int, active_cycle_id: Optional[int] = None) -> Dict[str, Any]:
+def get_savings_overview(
+    user_id: int,
+    active_cycle_id: Optional[int] = None,
+    cycles: Optional[List[Dict[str, Any]]] = None,
+    cycle_summaries: Optional[Dict[int, Dict[str, Any]]] = None,
+    settings: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
     """Return cumulative savings balance, goal progress, per-month history, and collectible surplus."""
-    settings = get_or_create_user_settings(user_id)
+    settings = settings or get_or_create_user_settings(user_id)
     savings_goal = float(settings.get("savings_goal") or 0.0)
     entries = get_savings_entries(user_id, limit=100)
 
@@ -1003,7 +1113,10 @@ def get_savings_overview(user_id: int, active_cycle_id: Optional[int] = None) ->
         )
         saved_by_cycle = {int(r["cycle_id"]): float(r["net_saved"]) for r in cursor.fetchall()}
 
-    cycles = get_all_cycles(user_id)
+    if cycles is None:
+        cycles = get_all_cycles(user_id)
+    if cycle_summaries is None:
+        cycle_summaries = {}
     monthly_breakdown: List[Dict[str, Any]] = []
     collectible_cycles: List[Dict[str, Any]] = []
     total_fixed_savings = 0.0
@@ -1013,7 +1126,10 @@ def get_savings_overview(user_id: int, active_cycle_id: Optional[int] = None) ->
 
     for c in cycles:
         cid = int(c["id"])
-        summary = get_cycle_summary(cid)
+        summary = cycle_summaries.get(cid)
+        if summary is None:
+            summary = get_cycle_summary(cid)
+            cycle_summaries[cid] = summary
         rem = float(summary.get("remaining_balance", 0.0))
         fixed_sav = float(summary.get("fixed_saving", 0.0))
         extra_sav = saved_by_cycle.get(cid, 0.0)
@@ -1355,11 +1471,21 @@ def get_ious(user_id: int) -> Dict[str, Any]:
 
 # --- MULTI-MONTH TRENDS ---
 
-def get_multi_month_trends(user_id: int, limit: int = 6) -> List[Dict[str, Any]]:
-    cycles = get_all_cycles(user_id)[:limit]
+def get_multi_month_trends(
+    user_id: int,
+    limit: int = 6,
+    cycles: Optional[List[Dict[str, Any]]] = None,
+    cycle_summaries: Optional[Dict[int, Dict[str, Any]]] = None,
+) -> List[Dict[str, Any]]:
+    source_cycles = (cycles if cycles is not None else get_all_cycles(user_id))[:limit]
+    summaries = cycle_summaries if cycle_summaries is not None else {}
     trends: List[Dict[str, Any]] = []
-    for c in reversed(cycles):  # Chronological order
-        s = get_cycle_summary(int(c["id"]))
+    for c in reversed(source_cycles):  # Chronological order
+        cid = int(c["id"])
+        s = summaries.get(cid)
+        if s is None:
+            s = get_cycle_summary(cid)
+            summaries[cid] = s
         total_spent = float(s.get("total_fixed", 0.0)) + float(s.get("total_installments", 0.0)) + float(s.get("total_variable", 0.0))
         trends.append({
             "cycle_id": int(c["id"]),
@@ -1397,11 +1523,12 @@ def _parse_utc_ts(val: Any) -> Optional[datetime]:
 
 def touch_user_activity(user_id: int):
     """Record latest activity timestamp for online presence tracking."""
-    get_or_create_user_settings(user_id)
     now_str = _utc_now_str()
     with get_connection() as conn:
         cursor = conn.cursor()
         _execute(cursor, "UPDATE user_settings SET last_seen_at = ? WHERE user_id = ?", (now_str, user_id))
+        if cursor.rowcount == 0:
+            get_or_create_user_settings(user_id)
 
 
 def add_user_feedback(
