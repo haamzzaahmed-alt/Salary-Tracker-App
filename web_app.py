@@ -457,7 +457,16 @@ class SalaryAppHTTPHandler(BaseHTTPRequestHandler):
         if not file_path.exists():
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "File not found"})
             return
-        self._send_bytes(HTTPStatus.OK, content_type, file_path.read_bytes())
+        self._send_bytes(
+            HTTPStatus.OK,
+            content_type,
+            file_path.read_bytes(),
+            extra_headers={
+                "Cache-Control": "no-cache, no-store, must-revalidate",
+                "Pragma": "no-cache",
+                "Expires": "0",
+            },
+        )
 
     def _authenticate(self, query_params: Optional[Dict[str, list]] = None) -> Optional[int]:
         auth_header = self.headers.get("Authorization", "")

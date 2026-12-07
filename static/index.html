@@ -1188,7 +1188,7 @@
 
   <script>
     if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("/sw.js").catch(() => {});
+      navigator.serviceWorker.register("/sw.js").then(reg => { if (reg.update) reg.update(); }).catch(() => {});
     }
 
     const TOKEN_KEY = "salary_tracker_jwt_v1";
@@ -2279,7 +2279,20 @@
       window.open(`/api/export?cycle_id=${cid}&token=${encodeURIComponent(getToken())}`, "_blank");
     }
 
-    function closeModal(id) { document.getElementById(id).classList.remove("open"); }
+    function syncModalFabState() {
+      const anyOpen = Boolean(document.querySelector(".modal-backdrop.open"));
+      document.body.classList.toggle("modal-is-open", anyOpen);
+      const fab = document.getElementById("askAiFab");
+      if (fab) fab.style.display = anyOpen ? "none" : "flex";
+    }
+    document.querySelectorAll(".modal-backdrop").forEach(el => {
+      new MutationObserver(syncModalFabState).observe(el, { attributes: true, attributeFilter: ["class"] });
+    });
+
+    function closeModal(id) {
+      document.getElementById(id).classList.remove("open");
+      syncModalFabState();
+    }
 
     function openSetupModal() {
       const s = appState.settings || {};
