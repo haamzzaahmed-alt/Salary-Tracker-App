@@ -8,7 +8,7 @@ import urllib.request
 from typing import Any, Dict
 
 from categories import CATEGORIES, detect_category
-from config import GEMINI_API_KEY, GEMINI_MODEL
+from config import GEMINI_API_KEY, GEMINI_MODEL, get_gemini_models
 
 logger = logging.getLogger(__name__)
 
@@ -51,10 +51,6 @@ def parse_receipt_or_voice_with_gemini(
         f'If unreadable or no amount found, return {{"error": "Could not detect transaction amount"}}.'
     )
 
-    url = (
-        f"https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{GEMINI_MODEL}:generateContent?key={GEMINI_API_KEY}"
-    )
     payload = json.dumps({
         "contents": [{
             "parts": [
@@ -73,23 +69,39 @@ def parse_receipt_or_voice_with_gemini(
         },
     }).encode("utf-8")
 
-    req = urllib.request.Request(
-        url,
-        data=payload,
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
+    raw_resp = None
+    used_model = GEMINI_MODEL
+    last_http_err = None
+    for model_name in get_gemini_models():
+        url = (
+            f"https://generativelanguage.googleapis.com/v1beta/models/"
+            f"{model_name}:generateContent?key={GEMINI_API_KEY}"
+        )
+        req = urllib.request.Request(
+            url,
+            data=payload,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=25) as resp:
+                raw_resp = json.loads(resp.read().decode("utf-8"))
+                used_model = model_name
+                break
+        except urllib.error.HTTPError as e:
+            last_http_err = e
+            err_body = e.read().decode("utf-8", errors="ignore")
+            logger.warning(f"Gemini media ({model_name}) HTTP error {e.code}: {err_body[:200]}")
+            if e.code == 404:
+                continue
+            return {"error": f"Gemini API error ({e.code}). Check your GEMINI_API_KEY."}
+        except Exception as e:
+            logger.warning(f"Gemini media request failed: {e}")
+            return {"error": f"Could not reach Gemini API: {e}"}
 
-    try:
-        with urllib.request.urlopen(req, timeout=25) as resp:
-            raw_resp = json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as e:
-        err_body = e.read().decode("utf-8", errors="ignore")
-        logger.warning(f"Gemini media HTTP error {e.code}: {err_body[:200]}")
-        return {"error": f"Gemini API error ({e.code}). Check your GEMINI_API_KEY."}
-    except Exception as e:
-        logger.warning(f"Gemini media request failed: {e}")
-        return {"error": f"Could not reach Gemini API: {e}"}
+    if raw_resp is None:
+        code = last_http_err.code if last_http_err else 404
+        return {"error": f"Gemini API error ({code}). Check your GEMINI_API_KEY / GEMINI_MODEL."}
 
     candidates = raw_resp.get("candidates") or []
     if not candidates:
@@ -137,7 +149,7 @@ def parse_receipt_or_voice_with_gemini(
         "category": category,
         "note": note,
         "payment_method": method,
-        "model": GEMINI_MODEL,
+        "model": used_model,
     }
 
 

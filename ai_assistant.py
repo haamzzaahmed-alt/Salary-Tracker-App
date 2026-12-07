@@ -4,7 +4,7 @@ import urllib.error
 import urllib.request
 from typing import Any, Dict, Optional, Tuple
 
-from config import GEMINI_API_KEY, GEMINI_MODEL, OPENAI_API_KEY, OPENAI_MODEL
+from config import GEMINI_API_KEY, GEMINI_MODEL, OPENAI_API_KEY, OPENAI_MODEL, get_gemini_models
 from database import add_user_feedback, get_cycle_summary, get_or_create_user_settings
 
 logger = logging.getLogger(__name__)
@@ -187,28 +187,35 @@ def _call_llm_assistant(
     )
 
     if GEMINI_API_KEY:
-        try:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent?key={GEMINI_API_KEY}"
-            payload = {
-                "contents": [{"parts": [{"text": system_prompt}]}],
-                "generationConfig": {"temperature": 0.3, "maxOutputTokens": 450},
-            }
-            req = urllib.request.Request(
-                url,
-                data=json.dumps(payload).encode("utf-8"),
-                headers={"Content-Type": "application/json"},
-                method="POST",
-            )
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                body = json.loads(resp.read().decode("utf-8"))
-            text = body["candidates"][0]["content"]["parts"][0]["text"].strip()
-            if text.startswith("```"):
-                text = text.strip("`").lstrip("json").strip()
-            parsed = json.loads(text)
-            if isinstance(parsed, dict) and parsed.get("answer"):
-                return parsed
-        except (urllib.error.URLError, TimeoutError, ValueError, KeyError, Exception) as e:
-            logger.warning(f"Gemini assistant fallback: {e}")
+        payload = json.dumps({
+            "contents": [{"parts": [{"text": system_prompt}]}],
+            "generationConfig": {"temperature": 0.3, "maxOutputTokens": 450},
+        }).encode("utf-8")
+        for model_name in get_gemini_models():
+            try:
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={GEMINI_API_KEY}"
+                req = urllib.request.Request(
+                    url,
+                    data=payload,
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=15) as resp:
+                    body = json.loads(resp.read().decode("utf-8"))
+                text = body["candidates"][0]["content"]["parts"][0]["text"].strip()
+                if text.startswith("```"):
+                    text = text.strip("`").lstrip("json").strip()
+                parsed = json.loads(text)
+                if isinstance(parsed, dict) and parsed.get("answer"):
+                    return parsed
+            except urllib.error.HTTPError as e:
+                logger.warning(f"Gemini assistant ({model_name}) HTTP {e.code}")
+                if e.code == 404:
+                    continue
+                break
+            except (urllib.error.URLError, TimeoutError, ValueError, KeyError, Exception) as e:
+                logger.warning(f"Gemini assistant fallback: {e}")
+                break
 
     if OPENAI_API_KEY:
         try:

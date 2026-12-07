@@ -44,6 +44,15 @@ NOTIFICATION_MINUTE = int(os.getenv("NOTIFICATION_MINUTE", "0"))
 
 # AI Summary Configuration (Optional — falls back to Smart Built-In Analyzer if unset)
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "").strip()
 OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini").strip() or "gpt-4o-mini"
+
+def get_gemini_models():
+    """Return prioritized Gemini model IDs, falling back cleanly if a model is retired."""
+    candidates = [GEMINI_MODEL, "gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-flash-latest"]
+    seen = []
+    for m in candidates:
+        if m and m not in seen:
+            seen.append(m)
+    return seen
