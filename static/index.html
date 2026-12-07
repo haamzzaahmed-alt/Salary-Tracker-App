@@ -229,7 +229,7 @@
 
     .input-row { display: flex; gap: 8px; margin-bottom: 10px; }
 
-    input, select.cat-select {
+    input, select.cat-select, textarea {
       background: var(--bg);
       color: var(--text);
       border: 1px solid var(--border);
@@ -239,7 +239,7 @@
       outline: none;
       width: 100%;
     }
-    input:focus, select.cat-select:focus { border-color: var(--purple); }
+    input:focus, select.cat-select:focus, textarea:focus { border-color: var(--purple); }
     .amt-input { max-width: 118px; font-weight: 700; }
 
     .auto-hint { font-size: 11px; color: var(--cyan); }
@@ -537,10 +537,63 @@
       background: var(--bg); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px;
     }
     .account-row.active { border-color: var(--green); background: rgba(61, 220, 151, 0.08); }
+    .ai-close-circle {
+      width: 32px; height: 32px; border-radius: 50%; padding: 0;
+      display: grid; place-items: center;
+      background: rgba(255,255,255,0.04); border: 1px solid var(--border);
+      color: var(--muted); cursor: pointer; font-size: 14px;
+    }
+    .ai-ctx-pill {
+      display: inline-flex; align-self: flex-start;
+      background: rgba(61, 220, 151, 0.12); border: 1px solid rgba(92, 225, 230, 0.35);
+      color: var(--cyan); padding: 5px 12px; border-radius: 999px;
+      font-size: 12px; font-weight: 600;
+    }
+    .ai-action-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+    .ai-action-card {
+      background: rgba(255,255,255,0.035); border: 1px solid var(--border);
+      color: var(--text); border-radius: 12px; padding: 11px 12px;
+      font-size: 13px; font-weight: 600; cursor: pointer;
+      display: flex; align-items: center; gap: 8px; text-align: start;
+    }
+    .ai-action-card:hover { border-color: var(--purple); background: rgba(157,125,255,0.08); }
+    .ai-chat-row { display: flex; align-items: flex-start; gap: 10px; }
+    .ai-avatar {
+      width: 32px; height: 32px; border-radius: 50%; flex-shrink: 0;
+      background: rgba(157, 125, 255, 0.14); border: 1px solid rgba(157, 125, 255, 0.45);
+      display: grid; place-items: center; font-size: 14px; color: #ffe08a;
+    }
     .ai-answer-box {
-      background: var(--bg); border: 1px solid var(--border); border-radius: 12px;
-      padding: 12px; font-size: 13px; line-height: 1.55; white-space: pre-line;
-      max-height: 230px; overflow-y: auto;
+      flex: 1; background: rgba(255,255,255,0.035); border: 1px solid var(--border); border-radius: 14px;
+      padding: 12px 14px; font-size: 13px; line-height: 1.55; white-space: pre-line;
+      max-height: 220px; overflow-y: auto;
+    }
+    .ai-input-wrap { position: relative; }
+    .ai-input-wrap textarea { padding: 12px 12px 28px; resize: none; font-size: 13px; }
+    .ai-enter-hint {
+      position: absolute; bottom: 8px; right: 12px;
+      font-size: 11px; color: var(--muted); pointer-events: none;
+    }
+    [dir="rtl"] .ai-enter-hint { right: auto; left: 12px; }
+    .toggle-switch-row {
+      display: flex; align-items: center; gap: 10px;
+      font-size: 12px; color: var(--muted); cursor: pointer; user-select: none;
+    }
+    .toggle-switch { position: relative; width: 40px; height: 22px; flex-shrink: 0; }
+    .toggle-switch input { opacity: 0; width: 0; height: 0; position: absolute; }
+    .toggle-slider {
+      position: absolute; inset: 0; border-radius: 999px;
+      background: #272d44; border: 1px solid var(--border); transition: 0.2s;
+    }
+    .toggle-slider::before {
+      content: ""; position: absolute; width: 16px; height: 16px; left: 2px; top: 2px;
+      border-radius: 50%; background: #fff; transition: 0.2s;
+    }
+    .toggle-switch input:checked + .toggle-slider {
+      background: var(--purple); border-color: var(--purple);
+    }
+    .toggle-switch input:checked + .toggle-slider::before {
+      transform: translateX(18px);
     }
     .tour-card {
       width: 100%; max-width: 440px; margin: auto;
@@ -1070,22 +1123,31 @@
 
     <!-- ASK AI & FEEDBACK MODAL -->
     <div id="askAiModal" class="modal-backdrop">
-      <div class="modal">
+      <div class="modal" style="gap:14px;">
         <div class="modal-head">
           <h2 id="lblAskAiTitle">✨ Ask AI Guide &amp; Feedback</h2>
-          <button class="icon-btn" onclick="closeModal('askAiModal')">✕</button>
+          <button class="ai-close-circle" onclick="closeModal('askAiModal')">✕</button>
         </div>
-        <div id="askAiTabBadge" style="font-size:11px; color:var(--cyan);">Context: Home</div>
-        <div class="chip-group" id="askAiQuickChips"></div>
-        <div id="askAiAnswerBox" class="ai-answer-box" style="color:var(--muted);">
-          Ask anything about the current tab or how the app works. If you suggest an edit, feature, or issue, I will save it for the app owner to review!
+        <div id="askAiTabBadge" class="ai-ctx-pill">Current tab: Home</div>
+        <div class="ai-action-grid" id="askAiQuickChips"></div>
+        <div class="ai-chat-row">
+          <div class="ai-avatar">✨</div>
+          <div id="askAiAnswerBox" class="ai-answer-box" style="color:var(--muted);">
+            Ask anything about the current tab or how the app works. If you suggest an edit, feature, or issue, I will save it for the app owner to review!
+          </div>
         </div>
-        <textarea id="askAiInput" rows="2" placeholder="Ask how a tab works, or suggest an edit / feature / issue..."></textarea>
-        <label style="display:flex; align-items:center; gap:8px; font-size:12px; color:var(--muted); cursor:pointer;">
-          <input id="askAiFeedbackCheck" type="checkbox" style="width:auto;" />
-          <span id="lblAskAiFeedbackCheck">Send as feedback / edit note to app owner</span>
+        <div class="ai-input-wrap">
+          <textarea id="askAiInput" rows="3" placeholder="Ask how a tab works, or suggest an edit / feature / issue..." onkeydown="if(event.key==='Enter' && !event.shiftKey){ event.preventDefault(); submitAskAi(); }"></textarea>
+          <span id="lblAskAiEnterHint" class="ai-enter-hint">Press Enter to send</span>
+        </div>
+        <label class="toggle-switch-row">
+          <span class="toggle-switch">
+            <input id="askAiFeedbackCheck" type="checkbox" />
+            <span class="toggle-slider"></span>
+          </span>
+          <span id="lblAskAiFeedbackCheck">Toggle on to send as feedback / edit note to app owner</span>
         </label>
-        <button id="btnSendAskAi" class="primary-btn" onclick="submitAskAi()">Ask AI</button>
+        <button id="btnSendAskAi" class="primary-btn" onclick="submitAskAi()">✨ Ask AI &amp; Send</button>
       </div>
     </div>
 
@@ -1252,10 +1314,11 @@
         custTabs: "Visible Tabs", custWidgets: "Enabled Features & Options",
         saveAndTour: "✅ Save & Start 5-Step Tour →", saveOnly: "Save Layout Only",
         askAiTitle: "✨ Ask AI Guide & Feedback",
-        askAiIntro: "Ask anything about the current tab or how the app works. If you suggest an edit, feature, or issue, I will save it for the app owner to review!",
+        askAiIntro: "Ask anything about the current tab or how the app works. If you suggest an edit, feature, or issue, I'll save it for the owner to review!",
         askAiPlaceholder: "Ask how a tab works, or suggest an edit / feature / issue...",
-        askAiFbCheck: "Send as feedback / edit note to app owner",
-        askAiSend: "Ask AI",
+        askAiEnterHint: "Press Enter to send",
+        askAiFbCheck: "Toggle on to send as feedback / edit note to app owner",
+        askAiSend: "✨ Ask AI & Send",
         daysLeftSuffix: "days left", cycleEnded: "Cycle Ended",
         safeDailyPrefix: "Safe daily spend:", perDay: "/day", finalBal: "Final cycle balance",
         noEntries: "No entries yet. Add your first expense above!",
@@ -1293,8 +1356,9 @@
         askAiTitle: "✨ اسأل AI وأرسل ملاحظاتك",
         askAiIntro: "اسأل عن أي تبويب أو ميزة في التطبيق. وإذا طلبت تعديلاً أو إضافة أو واجهت مشكلة، سيحفظها الذكاء الاصطناعي لمالك التطبيق!",
         askAiPlaceholder: "اسأل عن أي تبويب، أو اطلب تعديلاً / ميزة جديدة / أبلغ عن مشكلة...",
-        askAiFbCheck: "إرسال كملاحظة / طلب تعديل لمالك التطبيق",
-        askAiSend: "اسأل AI",
+        askAiEnterHint: "اضغط Enter للإرسال",
+        askAiFbCheck: "فعّل لإرسالها كملاحظة / طلب تعديل لمالك التطبيق",
+        askAiSend: "✨ اسأل AI وأرسل",
         daysLeftSuffix: "يوم متبقي", cycleEnded: "انتهت الدورة",
         safeDailyPrefix: "الحد اليومي الآمن:", perDay: "/يوم", finalBal: "الرصيد النهائي",
         noEntries: "لا توجد معاملات بعد. أضف أول مصروف بالأعلى!",
@@ -1356,7 +1420,7 @@
         lblCustTabs: "custTabs", lblCustWidgets: "custWidgets",
         btnSaveCustomize: "saveAndTour", btnSaveCustomizeOnly: "saveOnly",
         lblAskAiTitle: "askAiTitle", lblAskAiFeedbackCheck: "askAiFbCheck",
-        btnSendAskAi: "askAiSend", langToggleBtn: "langToggleText"
+        lblAskAiEnterHint: "askAiEnterHint", btnSendAskAi: "askAiSend", langToggleBtn: "langToggleText"
       };
       for (const [elId, k] of Object.entries(map)) {
         const el = document.getElementById(elId);
@@ -2911,7 +2975,7 @@
         { q: "Issue / bug report: ", fb: true, label: "🐞 Report Issue", fillOnly: true }
       ];
       document.getElementById("askAiQuickChips").innerHTML = chips.map((c, idx) =>
-        `<button class="chip" onclick="useAiChip(${idx})">${c.label}</button>`
+        `<button class="ai-action-card" onclick="useAiChip(${idx})">${c.label}</button>`
       ).join("");
       window._aiQuickChips = chips;
       document.getElementById("askAiFeedbackCheck").checked = false;
