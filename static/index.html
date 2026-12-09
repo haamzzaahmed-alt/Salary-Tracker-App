@@ -206,8 +206,8 @@
     }
 
     .type-toggle {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
+      display: flex;
+      gap: 4px;
       background: var(--bg);
       padding: 4px;
       border-radius: 12px;
@@ -215,10 +215,12 @@
       border: 1px solid var(--border);
     }
     .type-btn {
+      flex: 1;
+      min-width: 0;
       border: none;
       background: transparent;
       color: var(--muted);
-      padding: 8px;
+      padding: 8px 6px;
       border-radius: 9px;
       font-size: 13px;
       font-weight: 700;
@@ -444,8 +446,9 @@
       background: rgba(25, 28, 43, 0.96);
       backdrop-filter: blur(10px);
       border-top: 1px solid var(--border);
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
+      display: flex;
+      justify-content: space-around;
+      align-items: center;
       padding: 8px 6px 12px;
       z-index: 15;
     }
@@ -453,6 +456,8 @@
       nav.bottom-nav { position: absolute; }
     }
     .nav-btn {
+      flex: 1;
+      min-width: 0;
       background: transparent; border: none; color: var(--muted);
       display: flex; flex-direction: column; align-items: center; gap: 3px;
       font-size: 11px; font-weight: 600; cursor: pointer;
@@ -689,7 +694,7 @@
               <div class="wallet-pill"><span id="lblHomeCard">💳 Card</span><strong id="cardBalanceVal" style="color:var(--cyan)">0</strong></div>
               <div class="wallet-pill"><span id="lblHomeCash">💵 Cash</span><strong id="cashBalanceVal" style="color:var(--green)">0</strong></div>
             </div>
-            <div class="home-save-row">
+            <div class="home-save-row" id="homeSaveRow">
               <span id="homeSavedLine" style="font-size:11px; color:var(--green);"></span>
               <button id="homeSaveBtn" class="save-pill-btn" onclick="saveCurrentMonthToVault()">🏦 Save Remaining to Vault</button>
             </div>
@@ -713,7 +718,7 @@
                 </span>
               </div>
             </div>
-            <div class="type-toggle" style="grid-template-columns: 1fr 1fr 1fr;">
+            <div class="type-toggle">
               <button id="btnTypeExpense" class="type-btn active expense" onclick="setEntryType('expense')">➖ Expense</button>
               <button id="btnTypeCredit" class="type-btn credit" onclick="setEntryType('credit')">➕ Credit</button>
               <button id="btnTypeTransfer" class="type-btn" data-widget="card_cash" onclick="setEntryType('transfer')">🔄 ATM</button>
@@ -832,12 +837,12 @@
         <section id="tab-statement" class="tab-pane">
           <div class="filter-row">
             <div class="chip-group">
-              <button class="chip active" onclick="setFilter('all', this)">All</button>
+              <button id="stmtChipAll" class="chip active" onclick="setFilter('all', this)">All</button>
               <button class="chip" onclick="setFilter('expense', this)">Expenses</button>
               <button class="chip" onclick="setFilter('credit', this)">Credits</button>
-              <button class="chip" onclick="setFilter('card', this)">💳 Card</button>
-              <button class="chip" onclick="setFilter('cash', this)">💵 Cash</button>
-              <button class="chip" onclick="setFilter('transfer', this)">🔄 ATM</button>
+              <button class="chip" data-widget="card_cash" onclick="setFilter('card', this)">💳 Card</button>
+              <button class="chip" data-widget="card_cash" onclick="setFilter('cash', this)">💵 Cash</button>
+              <button class="chip" data-widget="card_cash" onclick="setFilter('transfer', this)">🔄 ATM</button>
             </div>
             <button class="icon-btn" onclick="downloadCSV()">📥 CSV</button>
           </div>
@@ -1206,7 +1211,7 @@
             <label class="field-label">Current Month #</label>
             <input id="instCurrent" type="number" min="1" value="1" />
           </div>
-          <div style="flex:1">
+          <div style="flex:1" data-widget="card_cash">
             <label class="field-label">Wallet</label>
             <select id="instMethod" class="cat-select">
               <option value="card" selected>💳 Card / Bank</option>
@@ -1237,7 +1242,7 @@
           <input id="iouAmount" class="amt-input" type="number" min="1" step="any" placeholder="Amount" />
         </div>
         <div class="input-row" style="margin-bottom:0">
-          <select id="iouMethod" class="cat-select" style="flex:1">
+          <select id="iouMethod" data-widget="card_cash" class="cat-select" style="flex:1">
             <option value="cash" selected>💵 Cash</option>
             <option value="card">💳 Card</option>
           </select>
@@ -1685,15 +1690,16 @@
       } else {
         document.getElementById("btnTypeTransfer").style = "";
       }
-      document.getElementById("paymentMethodRow").style.display = type === "transfer" ? "none" : "grid";
-      document.getElementById("transferDirectionRow").style.display = type === "transfer" ? "block" : "none";
+      const hasCardCash = isWidgetEnabled("card_cash");
+      document.getElementById("paymentMethodRow").style.display = (hasCardCash && type !== "transfer") ? "grid" : "none";
+      document.getElementById("transferDirectionRow").style.display = (hasCardCash && type === "transfer") ? "block" : "none";
       document.getElementById("categorySelectorRow").style.display = type === "expense" ? "block" : "none";
       document.getElementById("autoBadge").textContent = type === "transfer"
         ? "Moves between Card & Cash"
         : (type === "credit" ? "Adds to balance" : "Auto-category ready");
       document.getElementById("btnSaveEntry").textContent = type === "transfer"
         ? "Transfer Between Card & Cash"
-        : "Save & Update Balance";
+        : t("saveEntry");
     }
 
     async function addEntry() {
@@ -1791,6 +1797,11 @@
       document.querySelectorAll(".nav-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === targetTab));
     }
 
+    function isWidgetEnabled(widgetId) {
+      const list = appState?.settings?.ui_prefs?.widgets || DEFAULT_WIDGETS;
+      return list.includes(widgetId);
+    }
+
     function applyUiCustomization() {
       const prefs = appState?.settings?.ui_prefs || { tabs: DEFAULT_TABS, widgets: DEFAULT_WIDGETS };
       const enabledTabs = prefs.tabs || DEFAULT_TABS;
@@ -1801,6 +1812,19 @@
         btn.style.display = visible ? "flex" : "none";
       });
       if (!enabledTabs.includes(currentTab)) switchTab("home");
+
+      const seeAllEl = document.getElementById("lblSeeAll");
+      if (seeAllEl) seeAllEl.style.display = enabledTabs.includes("statement") ? "" : "none";
+
+      if (!enabledWidgets.has("card_cash") && entryType === "transfer") {
+        setEntryType("expense");
+      }
+      if (!enabledWidgets.has("card_cash") && ["card", "cash", "transfer"].includes(stmtFilter)) {
+        stmtFilter = "all";
+        document.querySelectorAll("#tab-statement .chip").forEach(c => c.classList.remove("active"));
+        const allChip = document.getElementById("stmtChipAll");
+        if (allChip) allChip.classList.add("active");
+      }
 
       document.querySelectorAll("[data-widget]").forEach(el => {
         const w = el.dataset.widget;
@@ -1815,7 +1839,7 @@
 
     function setFilter(f, btn) {
       stmtFilter = f;
-      document.querySelectorAll(".chip").forEach(c => c.classList.remove("active"));
+      document.querySelectorAll("#tab-statement .chip").forEach(c => c.classList.remove("active"));
       btn.classList.add("active");
       renderStatement();
     }
@@ -1843,13 +1867,14 @@
       const meta = CAT_META[t.category] || CAT_META["Other"];
       const sign = t.type === "expense" ? "-" : "+";
       const ts = String(t.timestamp || "").slice(0, 16);
-      const methodBadge = (t.payment_method || "card") === "cash" ? "💵 Cash" : "💳 Card";
+      const showMethod = isWidgetEnabled("card_cash");
+      const methodBadge = showMethod ? `<span class="method-badge">${(t.payment_method || "card") === "cash" ? "💵 Cash" : "💳 Card"}</span>` : "";
       return `
         <div class="tx-item">
           <div class="tx-left">
             <div class="tx-emoji">${meta.emoji}</div>
             <div class="tx-info">
-              <div class="tx-note">${escapeHtml(t.note)} <span class="method-badge">${methodBadge}</span></div>
+              <div class="tx-note">${escapeHtml(t.note)} ${methodBadge}</div>
               <div class="tx-meta">${escapeHtml(t.category)} · ${escapeHtml(ts)}</div>
             </div>
           </div>
@@ -1897,6 +1922,9 @@
 
       const savedLine = document.getElementById("homeSavedLine");
       const saveBtn = document.getElementById("homeSaveBtn");
+      const saveRow = document.getElementById("homeSaveRow");
+      const enabledTabs = settings.ui_prefs?.tabs || DEFAULT_TABS;
+      const savingsTabOn = enabledTabs.includes("savings");
       if (summary.fixed_saving > 0 && summary.extra_saved > 0) {
         savedLine.textContent = `🏦 Fixed Saving: ${fmt(summary.fixed_saving)} + Extra: ${fmt(summary.extra_saved)} ${curr}`;
       } else if (summary.fixed_saving > 0) {
@@ -1907,7 +1935,9 @@
         savedLine.textContent = "";
       }
       saveBtn.textContent = "🏦 + Add Remaining (Optional)";
-      saveBtn.style.display = bal > 0 ? "inline-block" : "none";
+      const showSaveBtn = bal > 0 && savingsTabOn;
+      saveBtn.style.display = showSaveBtn ? "inline-block" : "none";
+      if (saveRow) saveRow.style.display = (savedLine.textContent || showSaveBtn) ? "flex" : "none";
 
       document.getElementById("cardBalanceVal").textContent = `${fmt(summary.card_balance)} ${curr}`;
       document.getElementById("cashBalanceVal").textContent = `${fmt(summary.cash_balance)} ${curr}`;
