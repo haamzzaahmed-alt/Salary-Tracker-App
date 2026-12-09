@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <meta name="theme-color" content="#0f111a" />
+  <meta name="theme-color" content="#0b0c10" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="manifest" href="/manifest.json" />
@@ -11,20 +11,21 @@
   <title>Salary Tracker</title>
   <style>
     :root {
-      --bg: #0f111a;
-      --surface: #191c2b;
-      --surface-2: #22263a;
-      --border: #2d324c;
-      --text: #f4f6fb;
-      --muted: #9aa3be;
+      --bg: #0b0c10;
+      --surface: #151418;
+      --surface-2: #1f1b20;
+      --border: rgba(255, 255, 255, 0.09);
+      --text: #f5f5f7;
+      --muted: #9898a3;
       --green: #3ddc97;
-      --red: #ff5c6c;
-      --purple: #9d7dff;
-      --cyan: #5ce1e6;
-      --amber: #ffb86c;
+      --red: #ef4444;
+      --crimson: #e53935;
+      --purple: #ef4444;
+      --cyan: #fbbf24;
+      --amber: #f59e0b;
     }
 
-    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif; }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif; -webkit-tap-highlight-color: transparent; }
 
     body {
       background: var(--bg);
@@ -38,19 +39,22 @@
       width: 100%;
       max-width: 480px;
       min-height: 100vh;
-      background: var(--bg);
+      background:
+        radial-gradient(circle at 86% 10%, rgba(229, 57, 53, 0.22) 0%, transparent 48%),
+        radial-gradient(circle at 12% 76%, rgba(229, 57, 53, 0.14) 0%, transparent 52%),
+        #0b0c10;
       display: flex;
       flex-direction: column;
       position: relative;
     }
 
     @media (min-width: 520px) {
-      body { padding: 14px 10px; background: radial-gradient(circle at top, #1b1f33 0%, #0b0d14 70%); }
+      body { padding: 14px 10px; background: radial-gradient(circle at top, #241418 0%, #07080b 72%); }
       .app-shell {
         min-height: 820px;
-        border: 1px solid var(--border);
-        border-radius: 26px;
-        box-shadow: 0 24px 70px rgba(0, 0, 0, 0.6);
+        border: 1px solid rgba(255,255,255,0.1);
+        border-radius: 28px;
+        box-shadow: 0 24px 70px rgba(0, 0, 0, 0.72), 0 0 60px rgba(229, 57, 53, 0.08);
         overflow: hidden;
       }
     }
@@ -108,36 +112,65 @@
       justify-content: space-between;
       align-items: center;
       gap: 8px;
-      border-bottom: 1px solid rgba(255,255,255,0.04);
+      border-bottom: 1px solid rgba(255,255,255,0.05);
+      transition: padding 0.24s cubic-bezier(0.22, 1, 0.36, 1), background 0.24s ease;
     }
+    header.scrolled {
+      padding: 8px 16px 7px;
+      background: rgba(14, 13, 17, 0.88);
+      backdrop-filter: blur(12px);
+    }
+    header.scrolled .brand small { opacity: 0.72; font-size: 10px; }
     .brand h1 { font-size: 17px; font-weight: 700; }
-    .brand small { color: var(--muted); font-size: 11px; display: block; margin-top: 2px; }
+    .brand small { color: var(--muted); font-size: 11px; display: block; margin-top: 3px; transition: font-size 0.2s ease, opacity 0.2s ease; }
     .header-actions { display: flex; gap: 6px; align-items: center; }
 
     select.month-select, .icon-btn {
-      background: var(--surface);
+      background: rgba(255,255,255,0.045);
       color: var(--text);
       border: 1px solid var(--border);
-      border-radius: 10px;
+      border-radius: 12px;
       padding: 7px 10px;
       font-size: 12px;
       font-weight: 600;
       cursor: pointer;
       outline: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), background 0.18s ease, border-color 0.18s ease;
     }
-    .icon-btn:hover { background: var(--surface-2); }
+    .icon-btn:hover { background: rgba(255,255,255,0.085); border-color: rgba(255,255,255,0.16); }
+    .icon-btn:active, .primary-btn:active, .type-btn:active, .method-btn:active, .toggle-card:active, .ai-action-card:active, .nav-btn:active {
+      transform: scale(0.95);
+    }
 
     main {
       flex: 1;
-      padding: 12px 15px 86px;
+      padding: 12px 15px 96px;
       overflow-y: auto;
       display: flex;
       flex-direction: column;
       gap: 13px;
     }
 
+    @keyframes tabSlideRight {
+      from { opacity: 0; transform: translateX(22px); }
+      to   { opacity: 1; transform: translateX(0); }
+    }
+    @keyframes tabSlideLeft {
+      from { opacity: 0; transform: translateX(-22px); }
+      to   { opacity: 1; transform: translateX(0); }
+    }
+    @keyframes tabFadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
     .tab-pane { display: none; flex-direction: column; gap: 13px; }
-    .tab-pane.active { display: flex; }
+    .tab-pane.active { display: flex; animation: tabFadeIn 0.2s cubic-bezier(0.22, 1, 0.36, 1); }
+    .tab-pane.active.slide-right { animation: tabSlideRight 0.24s cubic-bezier(0.22, 1, 0.36, 1); }
+    .tab-pane.active.slide-left { animation: tabSlideLeft 0.24s cubic-bezier(0.22, 1, 0.36, 1); }
 
     /* New Cycle Banner */
     .setup-banner {
@@ -157,22 +190,24 @@
 
     /* Hero Balance Card */
     .balance-card {
-      background: linear-gradient(145deg, #21263d 0%, #171a29 100%);
-      border: 1px solid #323859;
-      border-radius: 20px;
+      background: linear-gradient(145deg, rgba(42, 22, 26, 0.92) 0%, rgba(20, 18, 22, 0.96) 55%, rgba(16, 16, 20, 0.98) 100%);
+      border: 1px solid rgba(239, 68, 68, 0.18);
+      border-radius: 22px;
       padding: 18px;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255,255,255,0.06);
     }
-    .balance-top { display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: var(--muted); }
+    .balance-top { display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: var(--muted); letter-spacing: 0.6px; }
     .cycle-pill {
-      background: rgba(92, 225, 230, 0.12);
-      color: var(--cyan);
-      padding: 3px 9px;
+      background: rgba(239, 68, 68, 0.16);
+      border: 1px solid rgba(239, 68, 68, 0.25);
+      color: #fca5a5;
+      padding: 4px 10px;
       border-radius: 99px;
       font-size: 11px;
       font-weight: 600;
     }
-    .balance-amount { font-size: 31px; font-weight: 800; margin: 8px 0 4px; letter-spacing: -0.5px; }
-    .balance-amount.positive { color: var(--green); }
+    .balance-amount { font-size: 32px; font-weight: 800; margin: 8px 0 4px; letter-spacing: -0.5px; color: var(--text); }
+    .balance-amount.positive { color: var(--text); }
     .balance-amount.warning { color: var(--amber); }
     .balance-amount.negative { color: var(--red); }
     .safe-daily { font-size: 12px; color: var(--muted); margin-bottom: 14px; }
@@ -180,26 +215,27 @@
 
     .stats-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; }
     .stat-box {
-      background: rgba(15, 17, 26, 0.55);
-      border: 1px solid rgba(255,255,255,0.05);
-      border-radius: 12px;
-      padding: 8px 5px;
+      background: rgba(12, 12, 16, 0.62);
+      border: 1px solid rgba(255,255,255,0.07);
+      border-radius: 13px;
+      padding: 9px 5px;
       text-align: center;
     }
-    .stat-box span { display: block; font-size: 10px; color: var(--muted); margin-bottom: 3px; }
+    .stat-box span { display: block; font-size: 10px; color: var(--muted); margin-bottom: 4px; }
     .stat-box strong { font-size: 12px; font-weight: 700; }
 
     /* Cards & Forms */
     .card {
-      background: var(--surface);
+      background: linear-gradient(160deg, rgba(26, 22, 25, 0.94) 0%, rgba(17, 16, 20, 0.97) 100%);
       border: 1px solid var(--border);
-      border-radius: 18px;
-      padding: 14px;
+      border-radius: 20px;
+      padding: 15px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255,255,255,0.04);
     }
     .card-title {
       font-size: 13px;
       font-weight: 700;
-      margin-bottom: 10px;
+      margin-bottom: 11px;
       display: flex;
       justify-content: space-between;
       align-items: center;
@@ -207,17 +243,17 @@
 
     .type-toggle {
       display: flex;
-      gap: 4px;
-      background: var(--bg);
-      padding: 4px;
-      border-radius: 12px;
+      gap: 6px;
+      background: rgba(10, 10, 14, 0.65);
+      padding: 5px;
+      border-radius: 13px;
       margin-bottom: 10px;
       border: 1px solid var(--border);
     }
     .type-btn {
       flex: 1;
       min-width: 0;
-      border: none;
+      border: 1px solid transparent;
       background: transparent;
       color: var(--muted);
       padding: 8px 6px;
@@ -225,14 +261,20 @@
       font-size: 13px;
       font-weight: 700;
       cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), background 0.18s ease, border-color 0.18s ease, color 0.18s ease;
     }
-    .type-btn.active.expense { background: rgba(255, 92, 108, 0.18); color: var(--red); }
-    .type-btn.active.credit { background: rgba(61, 220, 151, 0.18); color: var(--green); }
+    .type-btn.active.expense { background: rgba(239, 68, 68, 0.16); border-color: rgba(239, 68, 68, 0.65); color: #fca5a5; }
+    .type-btn.active.credit { background: rgba(61, 220, 151, 0.14); border-color: rgba(61, 220, 151, 0.55); color: var(--green); }
+    .type-btn.active.transfer { background: rgba(245, 158, 11, 0.15); border-color: rgba(245, 158, 11, 0.55); color: #fbbf24; }
 
     .input-row { display: flex; gap: 8px; margin-bottom: 10px; }
 
     input, select.cat-select, textarea {
-      background: var(--bg);
+      background: rgba(12, 12, 16, 0.85);
       color: var(--text);
       border: 1px solid var(--border);
       border-radius: 12px;
@@ -240,22 +282,28 @@
       font-size: 14px;
       outline: none;
       width: 100%;
+      transition: border-color 0.18s ease, box-shadow 0.18s ease;
     }
-    input:focus, select.cat-select:focus, textarea:focus { border-color: var(--purple); }
+    input:focus, select.cat-select:focus, textarea:focus { border-color: var(--red); }
+    #txAmount { border-color: rgba(239, 68, 68, 0.55); }
+    #txAmount.credit-mode { border-color: rgba(61, 220, 151, 0.55); }
+    #txAmount.transfer-mode { border-color: rgba(245, 158, 11, 0.55); }
     .amt-input { max-width: 118px; font-weight: 700; }
 
-    .auto-hint { font-size: 11px; color: var(--cyan); }
+    .auto-hint { font-size: 11px; color: var(--muted); }
 
     .primary-btn {
       width: 100%;
-      background: linear-gradient(135deg, #7c5cff 0%, #5b8cff 100%);
+      background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
       color: #fff;
       border: none;
-      border-radius: 12px;
+      border-radius: 13px;
       padding: 12px;
       font-size: 14px;
       font-weight: 700;
       cursor: pointer;
+      box-shadow: 0 6px 20px rgba(220, 38, 38, 0.28);
+      transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease;
     }
     .primary-btn:disabled { opacity: 0.6; cursor: wait; }
 
@@ -315,9 +363,9 @@
 
     /* Savings Vault */
     .savings-hero {
-      background: linear-gradient(135deg, #162b2b 0%, #1c223b 100%);
+      background: linear-gradient(145deg, rgba(24, 34, 30, 0.96) 0%, rgba(16, 17, 21, 0.98) 100%);
       border: 1px solid rgba(61, 220, 151, 0.35);
-      border-radius: 20px;
+      border-radius: 22px;
       padding: 18px;
       position: relative;
       overflow: hidden;
@@ -398,16 +446,16 @@
       margin-top: 10px;
     }
     .wallet-pill {
-      background: rgba(15, 17, 26, 0.55);
+      background: rgba(12, 12, 16, 0.62);
       border: 1px solid rgba(255,255,255,0.08);
-      border-radius: 12px;
-      padding: 8px 10px;
+      border-radius: 13px;
+      padding: 9px 11px;
       display: flex;
       justify-content: space-between;
       align-items: center;
       font-size: 12px;
     }
-    .wallet-pill span { color: var(--muted); font-size: 11px; }
+    .wallet-pill span { color: var(--muted); font-size: 11px; display: inline-flex; align-items: center; gap: 5px; }
     .method-toggle {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -415,17 +463,22 @@
       margin-bottom: 10px;
     }
     .method-btn {
-      padding: 7px 10px;
-      border-radius: 9px;
+      padding: 8px 10px;
+      border-radius: 10px;
       border: 1px solid var(--border);
-      background: var(--bg);
+      background: rgba(12, 12, 16, 0.72);
       color: var(--muted);
       font-size: 12px;
       font-weight: 600;
       cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), background 0.18s ease, border-color 0.18s ease, color 0.18s ease;
     }
-    .method-btn.active.card { background: rgba(92, 225, 230, 0.16); color: var(--cyan); border-color: var(--cyan); }
-    .method-btn.active.cash { background: rgba(61, 220, 151, 0.16); color: var(--green); border-color: var(--green); }
+    .method-btn.active.card { background: rgba(245, 158, 11, 0.12); color: #fbbf24; border-color: rgba(245, 158, 11, 0.45); }
+    .method-btn.active.cash { background: rgba(61, 220, 151, 0.12); color: var(--green); border-color: rgba(61, 220, 151, 0.45); }
     .method-badge {
       display: inline-block;
       padding: 1px 6px;
@@ -437,23 +490,34 @@
       color: var(--text);
     }
 
-    /* Bottom Nav */
+    /* Floating Pill Bottom Nav (Video motion #1, #2, #5) */
     nav.bottom-nav {
       position: fixed;
-      bottom: 0;
-      width: 100%;
-      max-width: 480px;
-      background: rgba(25, 28, 43, 0.96);
-      backdrop-filter: blur(10px);
-      border-top: 1px solid var(--border);
+      bottom: 10px;
+      left: 12px;
+      right: 12px;
+      max-width: 456px;
+      margin: 0 auto;
+      background: rgba(21, 19, 24, 0.88);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid rgba(255, 255, 255, 0.11);
+      border-radius: 22px;
+      box-shadow: 0 12px 34px rgba(0, 0, 0, 0.62), 0 0 24px rgba(239, 68, 68, 0.10);
       display: flex;
       justify-content: space-around;
       align-items: center;
-      padding: 8px 6px 12px;
+      padding: 6px;
+      gap: 4px;
       z-index: 15;
+      transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), padding 0.25s ease, opacity 0.2s ease;
+    }
+    nav.bottom-nav.compact {
+      transform: translateY(4px) scale(0.94);
+      opacity: 0.93;
     }
     @media (min-width: 520px) {
-      nav.bottom-nav { position: absolute; }
+      nav.bottom-nav { position: absolute; left: 12px; right: 12px; bottom: 12px; }
     }
     .nav-btn {
       flex: 1;
@@ -461,9 +525,17 @@
       background: transparent; border: none; color: var(--muted);
       display: flex; flex-direction: column; align-items: center; gap: 3px;
       font-size: 11px; font-weight: 600; cursor: pointer;
+      padding: 6px 4px; border-radius: 16px;
+      transition: color 0.18s ease, background 0.2s ease, transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
     }
-    .nav-btn span.ico { font-size: 18px; }
-    .nav-btn.active { color: var(--cyan); }
+    .nav-btn span.ico { display: inline-flex; align-items: center; justify-content: center; height: 20px; }
+    .nav-btn.active { color: #ef4444; background: rgba(239, 68, 68, 0.14); }
+    @keyframes navPop {
+      0%   { transform: scale(0.84); }
+      55%  { transform: scale(1.2); }
+      100% { transform: scale(1); }
+    }
+    .nav-btn.pop span.ico { animation: navPop 0.32s cubic-bezier(0.22, 1, 0.36, 1); }
 
     /* Toast */
     .toast {
@@ -483,15 +555,24 @@
     }
 
     /* Modals */
+    @keyframes sheetUp {
+      from { opacity: 0; transform: translateY(28px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
     .modal-backdrop {
-      position: fixed; inset: 0; background: rgba(6, 8, 14, 0.8);
+      position: fixed; inset: 0; background: rgba(5, 5, 8, 0.82);
+      backdrop-filter: blur(4px);
       display: none; justify-content: center; align-items: flex-end; z-index: 120;
     }
     .modal-backdrop.open { display: flex; }
+    .modal-backdrop.open .modal, .modal-backdrop.open .tour-card {
+      animation: sheetUp 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+    }
     .modal {
       width: 100%; max-width: 480px; max-height: 88vh;
-      background: var(--surface); border-top: 1px solid var(--border);
-      border-radius: 22px 22px 0 0; padding: 18px; overflow-y: auto;
+      background: linear-gradient(170deg, #1b171b 0%, #111115 100%);
+      border-top: 1px solid rgba(255,255,255,0.12);
+      border-radius: 24px 24px 0 0; padding: 18px; overflow-y: auto;
       display: flex; flex-direction: column; gap: 12px;
     }
     .modal-head { display: flex; justify-content: space-between; align-items: center; }
@@ -507,24 +588,29 @@
     /* Account switcher, Ask AI button, Customization & Tour */
     .account-switch-btn {
       display: inline-flex; align-items: center; gap: 6px;
-      background: rgba(157, 125, 255, 0.12); border: 1px solid rgba(157, 125, 255, 0.35);
-      color: var(--text); border-radius: 12px; padding: 5px 10px;
-      font-size: 14px; font-weight: 700; cursor: pointer; max-width: 195px;
+      background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.12);
+      color: var(--text); border-radius: 999px; padding: 5px 11px;
+      font-size: 13px; font-weight: 700; cursor: pointer; max-width: 195px;
+      transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.18s ease;
     }
+    .account-switch-btn:active { transform: scale(0.95); }
     .account-switch-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .lang-pill-bar { display: flex; justify-content: flex-end; gap: 6px; margin-bottom: 4px; }
     .fab-ai {
-      position: fixed; bottom: 76px; right: 16px; z-index: 20;
-      background: linear-gradient(135deg, #6c5ce7, #5ce1e6);
-      color: #09101c; border: none; border-radius: 999px;
-      padding: 10px 14px; font-size: 12px; font-weight: 800;
-      box-shadow: 0 8px 22px rgba(92, 225, 230, 0.32);
+      position: fixed; bottom: 84px; right: 16px; z-index: 20;
+      background: rgba(22, 22, 28, 0.92);
+      backdrop-filter: blur(12px);
+      color: var(--text); border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 999px;
+      padding: 10px 15px; font-size: 12px; font-weight: 700;
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.6), 0 0 18px rgba(239, 68, 68, 0.12);
       cursor: pointer; display: flex; align-items: center; gap: 6px;
+      transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
     }
+    .fab-ai:active { transform: scale(0.94); }
     .app-shell:has(.modal-backdrop.open) .fab-ai { display: none !important; }
     [dir="rtl"] .fab-ai { right: auto; left: 16px; }
     @media (min-width: 540px) {
-      .fab-ai { position: absolute; bottom: 76px; right: 16px; }
+      .fab-ai { position: absolute; bottom: 84px; right: 16px; }
       [dir="rtl"] .fab-ai { right: auto; left: 16px; }
     }
     .custom-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -534,7 +620,7 @@
       display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600;
     }
     .toggle-card.active {
-      background: rgba(157, 125, 255, 0.16); border-color: var(--purple); color: var(--text);
+      background: rgba(239, 68, 68, 0.16); border-color: rgba(239, 68, 68, 0.6); color: var(--text);
     }
     .toggle-card.locked { opacity: 0.78; cursor: default; }
     .account-row {
@@ -550,8 +636,8 @@
     }
     .ai-ctx-pill {
       display: inline-flex; align-self: flex-start;
-      background: rgba(61, 220, 151, 0.12); border: 1px solid rgba(92, 225, 230, 0.35);
-      color: var(--cyan); padding: 5px 12px; border-radius: 999px;
+      background: rgba(239, 68, 68, 0.14); border: 1px solid rgba(239, 68, 68, 0.35);
+      color: #fca5a5; padding: 5px 12px; border-radius: 999px;
       font-size: 12px; font-weight: 600;
     }
     .ai-action-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
@@ -602,13 +688,13 @@
     }
     .tour-card {
       width: 100%; max-width: 440px; margin: auto;
-      background: linear-gradient(155deg, #1b2238, #141927);
-      border: 1px solid rgba(157, 125, 255, 0.5); border-radius: 20px; padding: 20px;
-      display: flex; flex-direction: column; gap: 12px; box-shadow: 0 20px 50px rgba(0,0,0,0.65);
+      background: linear-gradient(155deg, #21181c, #121216);
+      border: 1px solid rgba(239, 68, 68, 0.45); border-radius: 22px; padding: 20px;
+      display: flex; flex-direction: column; gap: 12px; box-shadow: 0 20px 50px rgba(0,0,0,0.72);
     }
     .tour-step-pill {
       display: inline-block; align-self: flex-start;
-      background: rgba(157, 125, 255, 0.18); color: var(--purple);
+      background: rgba(239, 68, 68, 0.16); color: #fca5a5;
       padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 700;
     }
     [dir="rtl"] body, [dir="rtl"] input, [dir="rtl"] select, [dir="rtl"] textarea { text-align: right; }
@@ -659,7 +745,7 @@
       <header>
         <div class="brand">
           <button id="accountSwitchBtn" class="account-switch-btn" onclick="openAccountSwitcher()" title="Switch Account">
-            <span>👥</span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" style="color:#a78bfa;flex-shrink:0"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="10" r="3"/><path d="M7.5 18.5c1-2.2 2.7-3.2 4.5-3.2s3.5 1 4.5 3.2"/></svg>
             <span id="headerBrandTitle">Salary Tracker</span>
             <span style="font-size:10px; opacity:0.8;">▾</span>
           </button>
@@ -667,8 +753,12 @@
         </div>
         <div class="header-actions">
           <select id="monthSelect" class="month-select" onchange="switchMonth(this.value)"></select>
-          <button class="icon-btn" onclick="openSetupModal()" title="Cycle & Fixed Setup">💵</button>
-          <button class="icon-btn" onclick="openSettingsModal()" title="Settings">⚙️</button>
+          <button class="icon-btn" onclick="openSetupModal()" title="Cycle & Fixed Setup" aria-label="Cycle & Fixed Setup">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2.5"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/></svg>
+          </button>
+          <button class="icon-btn" onclick="openSettingsModal()" title="Settings" aria-label="Settings">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.51 1H21a2 2 0 1 1 0 4h-.09c-.74-.02-1.25.4-1.51 1z"/></svg>
+          </button>
         </div>
       </header>
 
@@ -691,12 +781,11 @@
             <div id="balanceDisplay" class="balance-amount positive">0</div>
             <div class="safe-daily" id="safeDailyDisplay"></div>
             <div class="wallet-split" data-widget="card_cash">
-              <div class="wallet-pill"><span id="lblHomeCard">💳 Card</span><strong id="cardBalanceVal" style="color:var(--cyan)">0</strong></div>
-              <div class="wallet-pill"><span id="lblHomeCash">💵 Cash</span><strong id="cashBalanceVal" style="color:var(--green)">0</strong></div>
+              <div class="wallet-pill"><span id="lblHomeCard" style="display:inline-flex;align-items:center;gap:5px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2.5"/><path d="M2 10h20"/></svg><span id="lblHomeCardText">Card</span></span><strong id="cardBalanceVal" style="color:var(--cyan)">0</strong></div>
+              <div class="wallet-pill"><span id="lblHomeCash" style="display:inline-flex;align-items:center;gap:5px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--green)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/></svg><span id="lblHomeCashText">Cash</span></span><strong id="cashBalanceVal" style="color:var(--green)">0</strong></div>
             </div>
             <div class="home-save-row" id="homeSaveRow">
               <span id="homeSavedLine" style="font-size:11px; color:var(--green);"></span>
-              <button id="homeSaveBtn" class="save-pill-btn" onclick="saveCurrentMonthToVault()">🏦 Save Remaining to Vault</button>
             </div>
 
             <div class="stats-grid">
@@ -709,23 +798,41 @@
 
           <div class="card">
             <div class="card-title">
-              <span id="lblQuickLog">⚡ Quick Log</span>
+              <span id="lblQuickLog" style="display:inline-flex;align-items:center;gap:6px"><svg width="15" height="15" viewBox="0 0 24 24" fill="#ef4444" stroke="#ef4444" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg><span id="lblQuickLogText">Quick Log</span></span>
               <div style="display:flex; align-items:center; gap:6px;">
                 <span id="autoBadge" class="auto-hint">Auto-category ready</span>
                 <span id="receiptScanWrap" data-widget="receipt_scan">
-                  <button id="btnScanReceipt" class="icon-btn" style="padding:4px 8px; font-size:11px" onclick="document.getElementById('receiptFileInput').click()" title="Scan Receipt Photo">📷 Scan</button>
+                  <button id="btnScanReceipt" class="icon-btn" style="padding:4px 9px; font-size:11px" onclick="document.getElementById('receiptFileInput').click()" title="Scan Receipt Photo">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+                    <span id="lblScanText">Scan</span>
+                  </button>
                   <input id="receiptFileInput" type="file" accept="image/*" style="display:none" onchange="handleReceiptUpload(this)" />
                 </span>
               </div>
             </div>
             <div class="type-toggle">
-              <button id="btnTypeExpense" class="type-btn active expense" onclick="setEntryType('expense')">➖ Expense</button>
-              <button id="btnTypeCredit" class="type-btn credit" onclick="setEntryType('credit')">➕ Credit</button>
-              <button id="btnTypeTransfer" class="type-btn" data-widget="card_cash" onclick="setEntryType('transfer')">🔄 ATM</button>
+              <button id="btnTypeExpense" class="type-btn active expense" onclick="setEntryType('expense')">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></svg>
+                <span id="lblTypeExpense">Expense</span>
+              </button>
+              <button id="btnTypeCredit" class="type-btn credit" onclick="setEntryType('credit')">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+                <span id="lblTypeCredit">Credit</span>
+              </button>
+              <button id="btnTypeTransfer" class="type-btn" data-widget="card_cash" onclick="setEntryType('transfer')">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h10M9 14h6"/></svg>
+                <span id="lblTypeTransfer">ATM</span>
+              </button>
             </div>
             <div id="paymentMethodRow" class="method-toggle" data-widget="card_cash">
-              <button id="btnMethodCard" class="method-btn active card" onclick="setPaymentMethod('card')">💳 Card / Bank</button>
-              <button id="btnMethodCash" class="method-btn" onclick="setPaymentMethod('cash')">💵 Cash Money</button>
+              <button id="btnMethodCard" class="method-btn active card" onclick="setPaymentMethod('card')">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2.5"/><path d="M2 10h20"/></svg>
+                <span id="lblMethodCard">Card / Bank</span>
+              </button>
+              <button id="btnMethodCash" class="method-btn" onclick="setPaymentMethod('cash')">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--green)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/></svg>
+                <span id="lblMethodCash">Cash Money</span>
+              </button>
             </div>
             <div id="transferDirectionRow" style="display:none; margin-bottom:10px;">
               <select id="transferDirection" class="cat-select">
@@ -926,13 +1033,16 @@
         <button onclick="undoLast()">❌ Undo</button>
       </div>
 
-      <button id="askAiFab" class="fab-ai" onclick="openAskAiModal()">✨ <span id="lblAskAiBtn">Ask AI</span></button>
+      <button id="askAiFab" class="fab-ai" onclick="openAskAiModal()">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="#a78bfa" stroke="#c4b5fd" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.3L19 10l-5.1 1.7L12 17l-1.9-5.3L5 10l5.1-1.7z"/><path d="M19 16l.8 2.2 2.2.8-2.2.8L19 22l-.8-2.2-2.2-.8 2.2-.8z"/></svg>
+        <span id="lblAskAiBtn">Ask AI</span>
+      </button>
 
       <nav class="bottom-nav">
-        <button class="nav-btn active" data-tab="home" onclick="switchTab('home')"><span class="ico">🏠</span><span id="navLblHome">Home</span></button>
-        <button class="nav-btn" data-tab="dashboard" onclick="switchTab('dashboard')"><span class="ico">📊</span><span id="navLblDashboard">Dashboard</span></button>
-        <button class="nav-btn" data-tab="statement" onclick="switchTab('statement')"><span class="ico">📜</span><span id="navLblStatement">Statement</span></button>
-        <button class="nav-btn" data-tab="savings" onclick="switchTab('savings')"><span class="ico">🏦</span><span id="navLblSavings">Savings</span></button>
+        <button class="nav-btn active" data-tab="home" onclick="switchTab('home')"><span class="ico"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/></svg></span><span id="navLblHome">Home</span></button>
+        <button class="nav-btn" data-tab="dashboard" onclick="switchTab('dashboard')"><span class="ico"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 20V10M12 20V4M6 20v-6"/></svg></span><span id="navLblDashboard">Dashboard</span></button>
+        <button class="nav-btn" data-tab="statement" onclick="switchTab('statement')"><span class="ico"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 3h16v18l-3-2-2.5 2L12 19l-2.5 2L7 19l-3 2z"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></span><span id="navLblStatement">Statement</span></button>
+        <button class="nav-btn" data-tab="savings" onclick="switchTab('savings')"><span class="ico"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M19 5c-1.5 0-2.8 1.4-3 2-3.5-1.5-11-.3-11 5 0 1.8 0 3 2 4.5V20h4v-2h3v2h4v-4c1-.5 1.7-1 2-2h2v-4h-2c0-1-.5-1.5-1-2V5z"/><path d="M2 9v1c0 1.1.9 2 2 2h1"/></svg></span><span id="navLblSavings">Savings</span></button>
       </nav>
     </div>
 
@@ -1297,11 +1407,11 @@
         username: "Username", password: "Password", confirmPw: "Confirm Password",
         savedOnDevice: "Saved accounts on this device:",
         navHome: "Home", navDash: "Dashboard", navStmt: "Statement", navSav: "Savings",
-        remBal: "REMAINING BALANCE", card: "💳 Card", cash: "💵 Cash",
+        remBal: "REMAINING BALANCE", card: "Card", cash: "Cash",
         salary: "Salary", fixed: "Fixed", credits: "Credits", totalSpent: "Total Spent",
-        quickLog: "⚡ Quick Log", scan: "📷 Scan",
-        expense: "➖ Expense", credit: "➕ Credit", atm: "🔄 ATM",
-        methodCard: "💳 Card / Bank", methodCash: "💵 Cash Money",
+        quickLog: "Quick Log", scan: "Scan",
+        expense: "Expense", credit: "Credit", atm: "ATM",
+        methodCard: "Card / Bank", methodCash: "Cash Money",
         saveEntry: "Save & Update Balance", recentActivity: "🕒 Recent Activity", seeAll: "See all →",
         aiSummaryTitle: "🤖 AI Financial Summary", dashWalletTitle: "💳 Card vs 💵 Cash Wallet",
         expenseBreakdown: "📊 Expense Breakdown", trendTitle: "📈 6-Month Trend (Salary · Spent · Saved)",
@@ -1337,11 +1447,11 @@
         username: "اسم المستخدم", password: "كلمة المرور", confirmPw: "تأكيد كلمة المرور",
         savedOnDevice: "الحسابات المحفوظة على هذا الجهاز:",
         navHome: "الرئيسية", navDash: "التحليل", navStmt: "الكشف", navSav: "الادخار",
-        remBal: "الرصيد المتبقي", card: "💳 الكارت", cash: "💵 الكاش",
+        remBal: "الرصيد المتبقي", card: "الكارت", cash: "الكاش",
         salary: "الراتب", fixed: "الثابتة", credits: "إضافات", totalSpent: "إجمالي الصرف",
-        quickLog: "⚡ تسجيل سريع", scan: "📷 مسح",
-        expense: "➖ مصروف", credit: "➕ دخل", atm: "🔄 ATM",
-        methodCard: "💳 كارت / بنك", methodCash: "💵 كاش",
+        quickLog: "تسجيل سريع", scan: "مسح",
+        expense: "مصروف", credit: "دخل", atm: "ATM",
+        methodCard: "كارت / بنك", methodCash: "كاش",
         saveEntry: "حفظ وتحديث الرصيد", recentActivity: "🕒 أحدث المعاملات", seeAll: "عرض الكل ←",
         aiSummaryTitle: "🤖 ملخص الذكاء الاصطناعي", dashWalletTitle: "💳 الكارت مقابل 💵 الكاش",
         expenseBreakdown: "📊 توزيع المصاريف", trendTitle: "📈 اتجاه 6 شهور (الراتب · الصرف · الادخار)",
@@ -1407,11 +1517,11 @@
         lblAuthUser: "username", lblAuthPass: "password", lblAuthConfirm: "confirmPw",
         savedAccountsAuthLabel: "savedOnDevice",
         navLblHome: "navHome", navLblDashboard: "navDash", navLblStatement: "navStmt", navLblSavings: "navSav",
-        lblRemBalance: "remBal", lblHomeCard: "card", lblHomeCash: "cash",
+        lblRemBalance: "remBal", lblHomeCardText: "card", lblHomeCashText: "cash",
         lblStatSalary: "salary", lblStatFixed: "fixed", lblStatCredits: "credits", lblStatSpent: "totalSpent",
-        lblQuickLog: "quickLog", btnScanReceipt: "scan",
-        btnTypeExpense: "expense", btnTypeCredit: "credit", btnTypeTransfer: "atm",
-        btnMethodCard: "methodCard", btnMethodCash: "methodCash",
+        lblQuickLogText: "quickLog", lblScanText: "scan",
+        lblTypeExpense: "expense", lblTypeCredit: "credit", lblTypeTransfer: "atm",
+        lblMethodCard: "methodCard", lblMethodCash: "methodCash",
         btnSaveEntry: "saveEntry", lblRecentActivity: "recentActivity", lblSeeAll: "seeAll",
         lblAiSummaryTitle: "aiSummaryTitle", lblDashWalletTitle: "dashWalletTitle",
         lblExpenseBreakdown: "expenseBreakdown", lblTrendTitle: "trendTitle",
@@ -1726,13 +1836,10 @@
       entryType = type;
       document.getElementById("btnTypeExpense").className = "type-btn " + (type === "expense" ? "active expense" : "");
       document.getElementById("btnTypeCredit").className = "type-btn " + (type === "credit" ? "active credit" : "");
-      document.getElementById("btnTypeTransfer").className = "type-btn " + (type === "transfer" ? "active" : "");
-      if (type === "transfer") {
-        document.getElementById("btnTypeTransfer").style.background = "rgba(92,225,230,0.16)";
-        document.getElementById("btnTypeTransfer").style.color = "var(--cyan)";
-        document.getElementById("btnTypeTransfer").style.borderColor = "var(--cyan)";
-      } else {
-        document.getElementById("btnTypeTransfer").style = "";
+      document.getElementById("btnTypeTransfer").className = "type-btn " + (type === "transfer" ? "active transfer" : "");
+      const amtEl = document.getElementById("txAmount");
+      if (amtEl) {
+        amtEl.className = "amt-input" + (type === "credit" ? " credit-mode" : (type === "transfer" ? " transfer-mode" : ""));
       }
       const hasCardCash = isWidgetEnabled("card_cash");
       document.getElementById("paymentMethodRow").style.display = (hasCardCash && type !== "transfer") ? "grid" : "none";
@@ -1835,10 +1942,29 @@
     function switchTab(tabName) {
       const allowedTabs = appState?.settings?.ui_prefs?.tabs || DEFAULT_TABS;
       const targetTab = allowedTabs.includes(tabName) ? tabName : "home";
+      const prevIdx = allowedTabs.indexOf(currentTab);
+      const nextIdx = allowedTabs.indexOf(targetTab);
+      const changed = currentTab !== targetTab;
       currentTab = targetTab;
-      document.querySelectorAll(".tab-pane").forEach(p => p.classList.remove("active"));
-      document.getElementById("tab-" + targetTab).classList.add("active");
-      document.querySelectorAll(".nav-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === targetTab));
+      document.querySelectorAll(".tab-pane").forEach(p => p.classList.remove("active", "slide-right", "slide-left"));
+      const pane = document.getElementById("tab-" + targetTab);
+      if (pane) {
+        if (changed && prevIdx !== -1 && nextIdx !== -1) {
+          pane.classList.add(nextIdx > prevIdx ? "slide-right" : "slide-left");
+        }
+        pane.classList.add("active");
+      }
+      document.querySelectorAll(".nav-btn").forEach(b => {
+        const isActive = b.dataset.tab === targetTab;
+        b.classList.toggle("active", isActive);
+        b.classList.remove("pop");
+        if (isActive && changed) {
+          void b.offsetWidth;
+          b.classList.add("pop");
+        }
+      });
+      const mainEl = document.querySelector("main");
+      if (mainEl && changed) mainEl.scrollTop = 0;
     }
 
     function isWidgetEnabled(widgetId) {
@@ -1966,10 +2092,7 @@
         : t("finalBal");
 
       const savedLine = document.getElementById("homeSavedLine");
-      const saveBtn = document.getElementById("homeSaveBtn");
       const saveRow = document.getElementById("homeSaveRow");
-      const enabledTabs = settings.ui_prefs?.tabs || DEFAULT_TABS;
-      const savingsTabOn = enabledTabs.includes("savings");
       if (summary.fixed_saving > 0 && summary.extra_saved > 0) {
         savedLine.textContent = `🏦 Fixed Saving: ${fmt(summary.fixed_saving)} + Extra: ${fmt(summary.extra_saved)} ${curr}`;
       } else if (summary.fixed_saving > 0) {
@@ -1979,10 +2102,7 @@
       } else {
         savedLine.textContent = "";
       }
-      saveBtn.textContent = "🏦 + Add Remaining (Optional)";
-      const showSaveBtn = bal > 0 && savingsTabOn;
-      saveBtn.style.display = showSaveBtn ? "inline-block" : "none";
-      if (saveRow) saveRow.style.display = (savedLine.textContent || showSaveBtn) ? "flex" : "none";
+      if (saveRow) saveRow.style.display = savedLine.textContent ? "flex" : "none";
 
       document.getElementById("cardBalanceVal").textContent = `${fmt(summary.card_balance)} ${curr}`;
       document.getElementById("cashBalanceVal").textContent = `${fmt(summary.cash_balance)} ${curr}`;
@@ -3107,12 +3227,59 @@
       }
     }
 
+    function setupMotionEffects() {
+      const mainEl = document.querySelector("main");
+      const headerEl = document.querySelector("header");
+      const navEl = document.querySelector("nav.bottom-nav");
+      if (!mainEl) return;
+
+      let scrollTicking = false;
+      mainEl.addEventListener("scroll", () => {
+        if (scrollTicking) return;
+        scrollTicking = true;
+        requestAnimationFrame(() => {
+          const compact = mainEl.scrollTop > 18;
+          if (headerEl) headerEl.classList.toggle("scrolled", compact);
+          if (navEl) navEl.classList.toggle("compact", compact);
+          scrollTicking = false;
+        });
+      }, { passive: true });
+
+      let touchStartX = 0, touchStartY = 0;
+      mainEl.addEventListener("touchstart", (e) => {
+        if (!e.touches || e.touches.length !== 1) return;
+        const tag = (e.target && e.target.tagName) || "";
+        if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+        touchStartX = e.touches[0].clientX;
+        touchStartY = e.touches[0].clientY;
+      }, { passive: true });
+
+      mainEl.addEventListener("touchend", (e) => {
+        if (!touchStartX || !e.changedTouches || !e.changedTouches.length) return;
+        const dx = e.changedTouches[0].clientX - touchStartX;
+        const dy = e.changedTouches[0].clientY - touchStartY;
+        touchStartX = 0; touchStartY = 0;
+        if (Math.abs(dx) < 65 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+        if (document.querySelector(".modal-backdrop.open")) return;
+        const allowed = appState?.settings?.ui_prefs?.tabs || DEFAULT_TABS;
+        const idx = allowed.indexOf(currentTab);
+        if (idx === -1) return;
+        const isRtl = document.documentElement.dir === "rtl";
+        const moveNext = isRtl ? dx > 0 : dx < 0;
+        const targetIdx = moveNext ? idx + 1 : idx - 1;
+        if (targetIdx >= 0 && targetIdx < allowed.length) {
+          switchTab(allowed[targetIdx]);
+        }
+      }, { passive: true });
+    }
+
     setInterval(() => {
       if (getToken() && appState && document.visibilityState !== "hidden") {
         api("/api/ping", { method: "POST", body: "{}" }).catch(() => {});
       }
     }, 60000);
 
+    setupMotionEffects();
     initApp();
   </script>
 </body>
