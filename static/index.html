@@ -1261,6 +1261,7 @@
     const TOKEN_KEY = "salary_tracker_jwt_v1";
     const ACCOUNTS_KEY = "salary_tracker_accounts_v1";
     const LANG_KEY = "salary_tracker_lang_v1";
+    const STATE_CACHE_PREFIX = "salary_tracker_state_v1_";
     const DEFAULT_TABS = ["home", "dashboard", "statement", "savings"];
     const DEFAULT_WIDGETS = ["card_cash", "receipt_scan", "fixed_expenses", "budgets", "installments", "ious", "ai_summary", "trends"];
     const CAT_META = {
@@ -1457,6 +1458,28 @@
     function getToken() { return localStorage.getItem(TOKEN_KEY) || ""; }
     function setToken(t) { localStorage.setItem(TOKEN_KEY, t); }
     function clearToken() { localStorage.removeItem(TOKEN_KEY); }
+    function parseTokenUid(tok) {
+      try {
+        if (!tok || !tok.includes(".")) return null;
+        const b64 = tok.split(".")[0].replace(/-/g, "+").replace(/_/g, "/");
+        const obj = JSON.parse(atob(b64));
+        return obj && obj.uid !== undefined ? obj.uid : null;
+      } catch { return null; }
+    }
+    function saveCachedAppState(state) {
+      try {
+        if (state && state.user_id !== undefined) {
+          localStorage.setItem(STATE_CACHE_PREFIX + state.user_id, JSON.stringify(state));
+        }
+      } catch {}
+    }
+    function loadCachedAppState(uid) {
+      try {
+        if (uid === null || uid === undefined) return null;
+        const raw = localStorage.getItem(STATE_CACHE_PREFIX + uid);
+        return raw ? JSON.parse(raw) : null;
+      } catch { return null; }
+    }
 
     async function api(path, opts = {}) {
       const headers = { "Content-Type": "application/json", ...(opts.headers || {}) };
@@ -1501,15 +1524,29 @@
         } catch {}
       }
 
-      if (!getToken()) {
+      const tok = getToken();
+      if (!tok) {
         showAuth();
         return;
+      }
+
+      const cachedUid = parseTokenUid(tok);
+      const cachedState = loadCachedAppState(cachedUid);
+      let showedCached = false;
+      if (cachedState) {
+        appState = cachedState;
+        document.getElementById("authView").style.display = "none";
+        document.getElementById("appView").style.display = "flex";
+        renderAll();
+        const rangeEl = document.getElementById("cycleRangeLabel");
+        if (rangeEl) rangeEl.textContent += (getActiveLang() === "ar" ? " · جاري المزامنة..." : " · Syncing...");
+        showedCached = true;
       }
 
       try {
         await loadBootstrap();
       } catch {
-        showAuth();
+        if (!showedCached) showAuth();
       }
     }
 
@@ -1564,6 +1601,11 @@
       if (!acc || !acc.token) return;
       setToken(acc.token);
       closeModal("accountModal");
+      const cached = loadCachedAppState(uid);
+      if (cached) {
+        appState = cached;
+        renderAll();
+      }
       try {
         await loadBootstrap();
       } catch (e) {
@@ -1631,6 +1673,7 @@
       clearToken();
       if (curUid !== undefined) {
         setSavedAccounts(getSavedAccounts().filter(a => a.user_id !== curUid));
+        try { localStorage.removeItem(STATE_CACHE_PREFIX + curUid); } catch {}
       }
       appState = null;
       closeModal("settingsModal");
@@ -1640,6 +1683,7 @@
     async function loadBootstrap(cycleId = null) {
       const q = cycleId ? `?cycle_id=${cycleId}` : "";
       appState = await api("/api/bootstrap" + q);
+      saveCachedAppState(appState);
       rememberCurrentAccount();
       document.getElementById("authView").style.display = "none";
       document.getElementById("appView").style.display = "flex";
@@ -1896,6 +1940,7 @@
     }
 
     function renderAll() {
+      saveCachedAppState(appState);
       const { username, needs_cycle_setup, settings, selected_cycle, progress, cycles, summary, transactions } = appState;
       const curr = settings.currency;
       applyLanguage(settings.language || "en");

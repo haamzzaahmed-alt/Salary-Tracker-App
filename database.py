@@ -179,6 +179,18 @@ def init_db():
     with get_connection() as conn:
         cursor = conn.cursor()
 
+        if pg:
+            cursor.execute("""
+                SELECT column_name FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = 'user_settings'
+            """)
+            cols = {r["column_name"] for r in cursor.fetchall()}
+            if {"ui_prefs", "last_seen_at", "language", "weekend_rule", "savings_goal"}.issubset(cols):
+                cursor.execute("SELECT to_regclass('public.user_feedback') AS t")
+                fb = cursor.fetchone()
+                if fb and fb.get("t"):
+                    return
+
         # User Settings Table
         cursor.execute(f"""
             CREATE TABLE IF NOT EXISTS user_settings (
@@ -804,8 +816,13 @@ def is_fixed_saving_item(item: Dict[str, Any]) -> bool:
     return bool(_FIXED_SAVING_RE.search(str(item.get("title", ""))))
 
 
-def get_cycle_summary(cycle_id: int) -> Dict[str, Any]:
-    cycle = get_cycle_by_id(cycle_id)
+def get_cycle_summary(
+    cycle_id: int,
+    cycle: Optional[Dict[str, Any]] = None,
+    budgets_map: Optional[Dict[str, float]] = None,
+    all_installments: Optional[List[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
+    cycle = cycle or get_cycle_by_id(cycle_id)
     if not cycle:
         return {}
 
@@ -833,7 +850,7 @@ def get_cycle_summary(cycle_id: int) -> Dict[str, Any]:
     month_key = cycle['month_key']
     fixed_saving = fixed_saving_col if fixed_saving_col > 0 else fixed_saving_items
 
-    installments_list = get_installments_for_cycle(user_id, month_key)
+    installments_list = get_installments_for_cycle(user_id, month_key, rows=all_installments)
     active_installments = [inst for inst in installments_list if inst['is_active_in_cycle']]
     installments_card = sum(inst['monthly_amount'] for inst in active_installments if inst['payment_method'] != 'cash')
     installments_cash = sum(inst['monthly_amount'] for inst in active_installments if inst['payment_method'] == 'cash')
@@ -843,12 +860,6 @@ def get_cycle_summary(cycle_id: int) -> Dict[str, Any]:
 
     with get_connection() as conn:
         cursor = conn.cursor()
-
-        _execute(cursor, "SELECT COALESCE(SUM(amount), 0.0) as total FROM transactions WHERE cycle_id = ? AND type = 'expense'", (cycle_id,))
-        total_variable = float(cursor.fetchone()['total'])
-
-        _execute(cursor, "SELECT COALESCE(SUM(amount), 0.0) as total FROM transactions WHERE cycle_id = ? AND type = 'credit'", (cycle_id,))
-        total_credits = float(cursor.fetchone()['total'])
 
         _execute(
             cursor,
@@ -868,6 +879,8 @@ def get_cycle_summary(cycle_id: int) -> Dict[str, Any]:
         cash_expenses = float(m_row["cash_exp"])
         card_credits = float(m_row["card_cred"])
         cash_credits = float(m_row["cash_cred"])
+        total_variable = card_expenses + cash_expenses
+        total_credits = card_credits + cash_credits
 
         _execute(
             cursor,
@@ -939,7 +952,8 @@ def get_cycle_summary(cycle_id: int) -> Dict[str, Any]:
         )
 
         cats_raw = cursor.fetchall()
-        budgets_map = get_category_budgets(user_id)
+        if budgets_map is None:
+            budgets_map = get_category_budgets(user_id)
         category_breakdown = []
         budget_alerts = []
         highest_category = None
@@ -1117,6 +1131,8 @@ def get_savings_overview(
         cycles = get_all_cycles(user_id)
     if cycle_summaries is None:
         cycle_summaries = {}
+    budgets_map = get_category_budgets(user_id)
+    all_installments = get_installments_raw(user_id)
     monthly_breakdown: List[Dict[str, Any]] = []
     collectible_cycles: List[Dict[str, Any]] = []
     total_fixed_savings = 0.0
@@ -1128,7 +1144,7 @@ def get_savings_overview(
         cid = int(c["id"])
         summary = cycle_summaries.get(cid)
         if summary is None:
-            summary = get_cycle_summary(cid)
+            summary = get_cycle_summary(cid, cycle=c, budgets_map=budgets_map, all_installments=all_installments)
             cycle_summaries[cid] = summary
         rem = float(summary.get("remaining_balance", 0.0))
         fixed_sav = float(summary.get("fixed_saving", 0.0))
@@ -1361,11 +1377,16 @@ def delete_installment(installment_id: int, user_id: int) -> bool:
         return cursor.rowcount > 0
 
 
-def get_installments_for_cycle(user_id: int, month_key: str) -> List[Dict[str, Any]]:
+def get_installments_raw(user_id: int) -> List[Dict[str, Any]]:
     with get_connection() as conn:
         cursor = conn.cursor()
         _execute(cursor, "SELECT * FROM installments WHERE user_id = ? ORDER BY id DESC", (user_id,))
-        rows = [_row_to_dict(r) for r in cursor.fetchall()]
+        return [_row_to_dict(r) for r in cursor.fetchall()]
+
+
+def get_installments_for_cycle(user_id: int, month_key: str, rows: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
+    if rows is None:
+        rows = get_installments_raw(user_id)
 
     result: List[Dict[str, Any]] = []
     for r in rows:

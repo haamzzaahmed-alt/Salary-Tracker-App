@@ -1,4 +1,4 @@
-const CACHE_NAME = "salary-tracker-pwa-v2";
+const CACHE_NAME = "salary-tracker-pwa-v3";
 
 self.addEventListener("install", (event) => {
   self.skipWaiting();
@@ -13,10 +13,19 @@ self.addEventListener("activate", (event) => {
 });
 
 self.addEventListener("fetch", (event) => {
-  if (event.request.url.includes("/api/") || event.request.url.includes("/health")) {
+  const url = event.request.url;
+  if (url.includes("/api/") || url.includes("/health")) {
     return;
   }
   event.respondWith(
-    fetch(event.request, { cache: "no-store" }).catch(() => caches.match(event.request))
+    fetch(event.request, { cache: "no-cache" })
+      .then((res) => {
+        if (res && res.ok && event.request.method === "GET") {
+          const clone = res.clone();
+          caches.open(CACHE_NAME).then((c) => c.put(event.request, clone)).catch(() => {});
+        }
+        return res;
+      })
+      .catch(() => caches.match(event.request))
   );
 });

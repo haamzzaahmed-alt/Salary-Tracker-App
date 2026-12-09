@@ -1,5 +1,5 @@
 import base64
-import base64
+import gzip
 import hashlib
 import hmac
 import json
@@ -451,15 +451,23 @@ class SalaryAppHTTPHandler(BaseHTTPRequestHandler):
         logger.debug("HTTP %s - %s", self.address_string(), format % args)
 
     def _send_bytes(self, status: int, content_type: str, body: bytes, extra_headers: Optional[Dict[str, str]] = None):
+        accept_enc = (self.headers.get("Accept-Encoding") or "").lower() if hasattr(self, "headers") else ""
+        use_gzip = ("gzip" in accept_enc) and len(body) > 512 and status not in (HTTPStatus.NOT_MODIFIED, HTTPStatus.NO_CONTENT)
+        out_body = gzip.compress(body, compresslevel=6) if use_gzip else body
+
         self.send_response(status)
         self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(body)))
+        if use_gzip:
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Vary", "Accept-Encoding")
+        self.send_header("Content-Length", str(len(out_body)))
         self.send_header("Cache-Control", "no-store")
         if extra_headers:
             for k, v in extra_headers.items():
                 self.send_header(k, v)
         self.end_headers()
-        self.wfile.write(body)
+        if out_body:
+            self.wfile.write(out_body)
 
     def _send_json(self, status: int, data: Dict[str, Any]):
         body = json.dumps(data, ensure_ascii=False).encode("utf-8")
@@ -477,14 +485,22 @@ class SalaryAppHTTPHandler(BaseHTTPRequestHandler):
         if not file_path.exists():
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "File not found"})
             return
+        raw_bytes = file_path.read_bytes()
+        etag = f'"{hashlib.sha1(raw_bytes).hexdigest()[:16]}"'
+        if_none = (self.headers.get("If-None-Match") or "").strip() if hasattr(self, "headers") else ""
+        if if_none == etag:
+            self.send_response(HTTPStatus.NOT_MODIFIED)
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", "no-cache, must-revalidate")
+            self.end_headers()
+            return
         self._send_bytes(
             HTTPStatus.OK,
             content_type,
-            file_path.read_bytes(),
+            raw_bytes,
             extra_headers={
-                "Cache-Control": "no-cache, no-store, must-revalidate",
-                "Pragma": "no-cache",
-                "Expires": "0",
+                "ETag": etag,
+                "Cache-Control": "no-cache, must-revalidate",
             },
         )
 
