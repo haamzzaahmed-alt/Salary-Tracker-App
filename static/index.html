@@ -246,32 +246,34 @@
     .safe-daily { font-size: 12px; color: var(--muted); }
     .safe-daily strong { color: var(--green); }
 
-    /* Quick Action Squircle Tiles (Credit / ATM) */
+    /* Compact Action Squircle Tiles (Expense / Credit / ATM) */
     .action-tiles-row {
       display: flex;
-      gap: 10px;
+      gap: 8px;
     }
     .action-tile {
       flex: 1;
       min-width: 0;
       background: #121318;
       border: 1px solid var(--border);
-      border-radius: 18px;
-      padding: 12px 8px;
+      border-radius: 15px;
+      padding: 9px 6px;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 6px;
-      color: var(--text);
-      font-size: 12px;
-      font-weight: 600;
+      gap: 4px;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 700;
       cursor: pointer;
       box-shadow: var(--glass-rim);
-      transition: transform 0.05s cubic-bezier(0.16, 1, 0.3, 1), background 0.10s ease, border-color 0.10s ease;
+      transition: transform 0.05s cubic-bezier(0.16, 1, 0.3, 1), background 0.10s ease, border-color 0.10s ease, color 0.10s ease;
     }
-    .action-tile:hover { background: #191b22; border-color: rgba(255,255,255,0.16); }
-    .action-tile.active { background: #ffffff; color: #08090c; border-color: #ffffff; }
+    .action-tile:hover { background: #191b22; border-color: rgba(255,255,255,0.16); color: var(--text); }
+    .action-tile.active.expense { background: #ffffff; color: #08090c; border-color: #ffffff; }
+    .action-tile.active.credit { background: rgba(34, 197, 94, 0.16); color: var(--green); border-color: rgba(34, 197, 94, 0.55); }
+    .action-tile.active.transfer { background: rgba(245, 158, 11, 0.16); color: #fbbf24; border-color: rgba(245, 158, 11, 0.55); }
 
     .stats-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px; }
     .stat-box {
@@ -920,15 +922,19 @@
             </div>
           </div>
 
-          <!-- Quick Action Squircle Tiles (Credit / ATM) -->
+          <!-- Compact Action Squircle Tiles (Expense / Credit / ATM) -->
           <div class="action-tiles-row">
-            <button id="tileCredit" class="action-tile" onclick="quickActionSelect('credit')">
-              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></svg>
-              <span id="tileLblCredit">Credit</span>
+            <button id="btnTypeExpense" class="action-tile active expense" onclick="quickActionSelect('expense')">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+              <span id="lblTypeExpense">Expense</span>
             </button>
-            <button id="tileAtm" class="action-tile" data-widget="card_cash" onclick="quickActionSelect('transfer')">
-              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3l4 4-4 4"/><path d="M3 7h18"/><path d="M7 21l-4-4 4-4"/><path d="M21 17H3"/></svg>
-              <span id="tileLblAtm">ATM</span>
+            <button id="btnTypeCredit" class="action-tile" onclick="quickActionSelect('credit')">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></svg>
+              <span id="lblTypeCredit">Credit</span>
+            </button>
+            <button id="btnTypeTransfer" class="action-tile" data-widget="card_cash" onclick="quickActionSelect('transfer')">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3l4 4-4 4"/><path d="M3 7h18"/><path d="M7 21l-4-4 4-4"/><path d="M21 17H3"/></svg>
+              <span id="lblTypeTransfer">ATM</span>
             </button>
           </div>
 
@@ -945,20 +951,6 @@
                   <input id="receiptFileInput" type="file" accept="image/*" style="display:none" onchange="handleReceiptUpload(this)" />
                 </span>
               </div>
-            </div>
-            <div class="type-toggle">
-              <button id="btnTypeExpense" class="type-btn active expense" onclick="setEntryType('expense')">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></svg>
-                <span id="lblTypeExpense">Expense</span>
-              </button>
-              <button id="btnTypeCredit" class="type-btn credit" onclick="setEntryType('credit')">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
-                <span id="lblTypeCredit">Credit</span>
-              </button>
-              <button id="btnTypeTransfer" class="type-btn" data-widget="card_cash" onclick="setEntryType('transfer')">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h10M9 14h6"/></svg>
-                <span id="lblTypeTransfer">ATM</span>
-              </button>
             </div>
             <div id="paymentMethodRow" class="method-toggle" data-widget="card_cash">
               <button id="btnMethodCard" class="method-btn active card" onclick="setPaymentMethod('card')">
@@ -1663,7 +1655,7 @@
         lblRemBalance: "remBal", lblHomeCardText: "card", lblHomeCashText: "cash",
         lblStatSalary: "salary", lblStatFixed: "fixed", lblStatCredits: "credits", lblStatSpent: "totalSpent",
         lblQuickLogText: "quickLog", lblScanText: "scan",
-        lblTypeExpense: "expense", lblTypeCredit: "credit", tileLblCredit: "credit", lblTypeTransfer: "atm", tileLblAtm: "atm",
+        lblTypeExpense: "expense", lblTypeCredit: "credit", lblTypeTransfer: "atm",
         lblMethodCard: "methodCard", lblMethodCash: "methodCash",
         btnSaveEntry: "saveEntry", lblRecentActivity: "recentActivity", lblSeeAll: "seeAll",
         lblAiSummaryTitle: "aiSummaryTitle", lblDashWalletTitle: "dashWalletTitle",
@@ -2347,13 +2339,9 @@
 
     function setEntryType(type) {
       entryType = type;
-      document.getElementById("btnTypeExpense").className = "type-btn " + (type === "expense" ? "active expense" : "");
-      document.getElementById("btnTypeCredit").className = "type-btn " + (type === "credit" ? "active credit" : "");
-      document.getElementById("btnTypeTransfer").className = "type-btn " + (type === "transfer" ? "active transfer" : "");
-      const tCred = document.getElementById("tileCredit");
-      const tAtm = document.getElementById("tileAtm");
-      if (tCred) tCred.classList.toggle("active", type === "credit");
-      if (tAtm) tAtm.classList.toggle("active", type === "transfer");
+      document.getElementById("btnTypeExpense").className = "action-tile " + (type === "expense" ? "active expense" : "");
+      document.getElementById("btnTypeCredit").className = "action-tile " + (type === "credit" ? "active credit" : "");
+      document.getElementById("btnTypeTransfer").className = "action-tile " + (type === "transfer" ? "active transfer" : "");
       const amtEl = document.getElementById("txAmount");
       if (amtEl) {
         amtEl.className = "amt-input" + (type === "credit" ? " credit-mode" : (type === "transfer" ? " transfer-mode" : ""));
