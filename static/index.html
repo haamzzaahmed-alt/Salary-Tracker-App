@@ -162,8 +162,9 @@
       gap: 5px;
       transition: transform 0.05s cubic-bezier(0.16, 1, 0.3, 1), background 0.09s ease, border-color 0.09s ease;
     }
-    .icon-btn { width: 34px; height: 34px; padding: 0; border-radius: 50%; }
     .icon-btn:hover { background: #1d1f26; border-color: rgba(255,255,255,0.20); }
+    .header-actions .icon-btn, .modal-head .icon-btn { width: 34px; height: 34px; padding: 0; border-radius: 50%; flex-shrink: 0; }
+    .icon-btn svg, .type-btn svg, .method-btn svg, .action-tile svg, .nav-btn svg, .nav-plus-btn svg { display: block; flex-shrink: 0; }
     .icon-btn:active, .primary-btn:active, .type-btn:active, .method-btn:active, .toggle-card:active, .ai-action-card:active, .nav-btn:active, .action-tile:active, .nav-plus-btn:active {
       transform: scale(0.94);
     }
@@ -228,9 +229,7 @@
       display: inline-flex; align-items: center; padding: 2px 4px; border-radius: 6px;
     }
     .eye-btn:hover { color: var(--text); }
-    .hero-main-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 6px 0 10px; }
-    .hero-left { min-width: 0; flex: 1; }
-    .hero-spark-wrap { width: 108px; height: 48px; flex-shrink: 0; display: flex; align-items: center; justify-content: flex-end; }
+    .hero-main-row { display: block; margin: 6px 0 12px; }
     .cycle-pill {
       background: rgba(255, 255, 255, 0.06);
       border: 1px solid rgba(255, 255, 255, 0.10);
@@ -247,24 +246,25 @@
     .safe-daily { font-size: 12px; color: var(--muted); }
     .safe-daily strong { color: var(--green); }
 
-    /* 4 Quick Action Squircle Tiles (Send / Receive / Scan / ATM) */
+    /* Quick Action Squircle Tiles (Credit / ATM) */
     .action-tiles-row {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 9px;
+      display: flex;
+      gap: 10px;
     }
     .action-tile {
+      flex: 1;
+      min-width: 0;
       background: #121318;
       border: 1px solid var(--border);
       border-radius: 18px;
-      padding: 12px 6px;
+      padding: 12px 8px;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 7px;
+      gap: 6px;
       color: var(--text);
-      font-size: 11px;
+      font-size: 12px;
       font-weight: 600;
       cursor: pointer;
       box-shadow: var(--glass-rim);
@@ -282,8 +282,8 @@
       text-align: center;
       display: flex; flex-direction: column; align-items: center; gap: 3px;
     }
-    .insight-dot {
-      width: 22px; height: 22px; border-radius: 50%;
+    .stat-box span.insight-dot {
+      width: 26px; height: 26px; border-radius: 50%;
       display: inline-flex; align-items: center; justify-content: center;
       margin-bottom: 2px;
     }
@@ -563,32 +563,34 @@
       color: var(--text);
     }
 
-    /* Bottom Nav matching monochrome fintech bar + white circular Quick Add (+) */
+    /* Floating Glass Pill Bottom Nav + White Quick Add (+) */
     nav.bottom-nav {
       position: fixed;
-      bottom: 0;
-      left: 0;
-      right: 0;
-      max-width: 480px;
+      bottom: 12px;
+      left: 14px;
+      right: 14px;
+      max-width: 452px;
       margin: 0 auto;
-      background: rgba(11, 12, 16, 0.88);
-      backdrop-filter: blur(18px);
-      -webkit-backdrop-filter: blur(18px);
-      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      background: rgba(17, 18, 22, 0.72);
+      backdrop-filter: blur(22px) saturate(160%);
+      -webkit-backdrop-filter: blur(22px) saturate(160%);
+      border: 1px solid rgba(255, 255, 255, 0.13);
+      border-radius: 999px;
+      box-shadow: 0 16px 38px rgba(0, 0, 0, 0.68), inset 0 1px 0 rgba(255, 255, 255, 0.14);
       display: flex;
       justify-content: space-around;
       align-items: center;
-      padding: 8px 10px 10px;
+      padding: 6px 10px;
       gap: 4px;
       z-index: 15;
-      transition: padding 0.12s ease, background 0.12s ease;
+      transition: transform 0.12s cubic-bezier(0.16, 1, 0.3, 1), background 0.12s ease;
     }
     nav.bottom-nav.compact {
-      padding: 6px 10px 8px;
-      background: rgba(9, 10, 13, 0.94);
+      transform: translate3d(0, 4px, 0) scale(0.95);
+      background: rgba(14, 15, 19, 0.84);
     }
     @media (min-width: 520px) {
-      nav.bottom-nav { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 0 0 32px 32px; }
+      nav.bottom-nav { position: absolute; left: 14px; right: 14px; bottom: 14px; }
     }
     .nav-btn {
       flex: 1;
@@ -596,23 +598,24 @@
       background: transparent;
       border: none;
       color: var(--muted);
-      display: flex; flex-direction: column; align-items: center; gap: 3px;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
       font-size: 10px; font-weight: 600; cursor: pointer;
-      padding: 4px 2px;
-      transition: color 0.10s ease, transform 0.05s cubic-bezier(0.16, 1, 0.3, 1);
+      padding: 5px 4px;
+      border-radius: 999px;
+      transition: color 0.10s ease, background 0.10s ease, transform 0.05s cubic-bezier(0.16, 1, 0.3, 1);
     }
-    .nav-btn span.ico { display: inline-flex; align-items: center; justify-content: center; height: 21px; }
-    .nav-btn.active { color: #ffffff; }
+    .nav-btn span.ico { display: inline-flex; align-items: center; justify-content: center; height: 20px; }
+    .nav-btn.active { color: #ffffff; background: rgba(255, 255, 255, 0.08); }
     .nav-plus-btn {
-      width: 44px; height: 44px; flex: 0 0 44px;
+      width: 42px; height: 42px; flex: 0 0 42px;
       border-radius: 50%;
       background: #ffffff;
       color: #08090c;
       border: none;
       display: inline-flex; align-items: center; justify-content: center;
       cursor: pointer;
-      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55), 0 0 0 3px rgba(255,255,255,0.06);
-      margin: -4px 4px 0;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
+      margin: 0 4px;
       transition: transform 0.05s cubic-bezier(0.16, 1, 0.3, 1);
     }
     @keyframes navPop {
@@ -886,13 +889,8 @@
               <span class="cycle-pill" id="daysLeftPill">...</span>
             </div>
             <div class="hero-main-row">
-              <div class="hero-left">
-                <div id="balanceDisplay" class="balance-amount positive">0</div>
-                <div class="safe-daily" id="safeDailyDisplay"></div>
-              </div>
-              <div class="hero-spark-wrap">
-                <svg id="balanceSparkline" width="108" height="48" viewBox="0 0 108 48"></svg>
-              </div>
+              <div id="balanceDisplay" class="balance-amount positive">0</div>
+              <div class="safe-daily" id="safeDailyDisplay"></div>
             </div>
             <div class="wallet-split" data-widget="card_cash">
               <div class="wallet-pill"><span id="lblHomeCard" style="display:inline-flex;align-items:center;gap:5px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2.5"/><path d="M2 10h20"/></svg><span id="lblHomeCardText">Card</span></span><strong id="cardBalanceVal" style="color:#ffffff">0</strong></div>
@@ -922,19 +920,11 @@
             </div>
           </div>
 
-          <!-- 4 Quick Action Squircle Tiles matching Send / Receive / Scan / ATM -->
+          <!-- Quick Action Squircle Tiles (Credit / ATM) -->
           <div class="action-tiles-row">
-            <button id="tileExpense" class="action-tile active" onclick="quickActionSelect('expense')">
-              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
-              <span id="tileLblExpense">Expense</span>
-            </button>
             <button id="tileCredit" class="action-tile" onclick="quickActionSelect('credit')">
               <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></svg>
               <span id="tileLblCredit">Credit</span>
-            </button>
-            <button id="tileScan" class="action-tile" data-widget="receipt_scan" onclick="document.getElementById('receiptFileInput').click()">
-              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2"/><rect x="8" y="8" width="8" height="8" rx="1"/></svg>
-              <span id="tileLblScan">Scan</span>
             </button>
             <button id="tileAtm" class="action-tile" data-widget="card_cash" onclick="quickActionSelect('transfer')">
               <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3l4 4-4 4"/><path d="M3 7h18"/><path d="M7 21l-4-4 4-4"/><path d="M21 17H3"/></svg>
@@ -948,8 +938,8 @@
               <div style="display:flex; align-items:center; gap:6px;">
                 <span id="autoBadge" class="auto-hint">Auto-category ready</span>
                 <span id="receiptScanWrap" data-widget="receipt_scan">
-                  <button id="btnScanReceipt" class="icon-btn" style="padding:4px 9px; font-size:11px" onclick="document.getElementById('receiptFileInput').click()" title="Scan Receipt Photo">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+                  <button id="btnScanReceipt" class="icon-btn" style="padding:5px 10px; font-size:11px" onclick="document.getElementById('receiptFileInput').click()" title="Scan Receipt Photo">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
                     <span id="lblScanText">Scan</span>
                   </button>
                   <input id="receiptFileInput" type="file" accept="image/*" style="display:none" onchange="handleReceiptUpload(this)" />
@@ -1672,8 +1662,8 @@
         navLblHome: "navHome", navLblDashboard: "navDash", navLblStatement: "navStmt", navLblSavings: "navSav",
         lblRemBalance: "remBal", lblHomeCardText: "card", lblHomeCashText: "cash",
         lblStatSalary: "salary", lblStatFixed: "fixed", lblStatCredits: "credits", lblStatSpent: "totalSpent",
-        lblQuickLogText: "quickLog", lblScanText: "scan", tileLblScan: "scan",
-        lblTypeExpense: "expense", tileLblExpense: "expense", lblTypeCredit: "credit", tileLblCredit: "credit", lblTypeTransfer: "atm", tileLblAtm: "atm",
+        lblQuickLogText: "quickLog", lblScanText: "scan",
+        lblTypeExpense: "expense", lblTypeCredit: "credit", tileLblCredit: "credit", lblTypeTransfer: "atm", tileLblAtm: "atm",
         lblMethodCard: "methodCard", lblMethodCash: "methodCash",
         btnSaveEntry: "saveEntry", lblRecentActivity: "recentActivity", lblSeeAll: "seeAll",
         lblAiSummaryTitle: "aiSummaryTitle", lblDashWalletTitle: "dashWalletTitle",
@@ -2360,10 +2350,8 @@
       document.getElementById("btnTypeExpense").className = "type-btn " + (type === "expense" ? "active expense" : "");
       document.getElementById("btnTypeCredit").className = "type-btn " + (type === "credit" ? "active credit" : "");
       document.getElementById("btnTypeTransfer").className = "type-btn " + (type === "transfer" ? "active transfer" : "");
-      const tExp = document.getElementById("tileExpense");
       const tCred = document.getElementById("tileCredit");
       const tAtm = document.getElementById("tileAtm");
-      if (tExp) tExp.classList.toggle("active", type === "expense");
       if (tCred) tCred.classList.toggle("active", type === "credit");
       if (tAtm) tAtm.classList.toggle("active", type === "transfer");
       const amtEl = document.getElementById("txAmount");
@@ -2592,54 +2580,6 @@
       }, () => renderAll());
     }
 
-    function renderBalanceSparkline(summary, transactions) {
-      const svg = document.getElementById("balanceSparkline");
-      if (!svg) return;
-      const txs = [...(transactions || [])].slice(0, 8).reverse();
-      let pts = [];
-      let running = Number(summary.salary || 0) - Number(summary.total_fixed || 0) - Number(summary.fixed_saving || 0);
-      if (txs.length >= 2) {
-        pts.push(Math.max(0, running));
-        for (const tx of txs) {
-          running += tx.type === "credit" ? Number(tx.amount || 0) : -Number(tx.amount || 0);
-          pts.push(running);
-        }
-      } else {
-        const b = Math.max(1, Number(summary.remaining_balance || 0));
-        pts = [b * 0.65, b * 0.72, b * 0.68, b * 0.85, b * 0.82, b];
-      }
-      const minV = Math.min(...pts);
-      const maxV = Math.max(...pts);
-      const span = Math.max(1, maxV - minV);
-      const w = 108, h = 44, pad = 6;
-      const coords = pts.map((v, i) => [
-        pad + (i / Math.max(1, pts.length - 1)) * (w - pad * 2),
-        pad + (1 - (v - minV) / span) * (h - pad * 2)
-      ]);
-      let d = `M ${coords[0][0].toFixed(1)} ${coords[0][1].toFixed(1)}`;
-      for (let i = 1; i < coords.length; i++) {
-        const [x0, y0] = coords[i - 1];
-        const [x1, y1] = coords[i];
-        const cx = ((x0 + x1) / 2).toFixed(1);
-        d += ` C ${cx} ${y0.toFixed(1)}, ${cx} ${y1.toFixed(1)}, ${x1.toFixed(1)} ${y1.toFixed(1)}`;
-      }
-      const last = coords[coords.length - 1];
-      const strokeCol = Number(summary.remaining_balance || 0) >= 0 ? "#22c55e" : "#f87171";
-      const areaD = `${d} L ${last[0].toFixed(1)} ${h} L ${coords[0][0].toFixed(1)} ${h} Z`;
-      svg.innerHTML = `
-        <defs>
-          <linearGradient id="sparkFill" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="${strokeCol}" stop-opacity="0.28"/>
-            <stop offset="100%" stop-color="${strokeCol}" stop-opacity="0"/>
-          </linearGradient>
-        </defs>
-        <path d="${areaD}" fill="url(#sparkFill)"/>
-        <path d="${d}" fill="none" stroke="${strokeCol}" stroke-width="2.2" stroke-linecap="round"/>
-        <circle cx="${last[0].toFixed(1)}" cy="${last[1].toFixed(1)}" r="3.4" fill="${strokeCol}"/>
-        <circle cx="${last[0].toFixed(1)}" cy="${last[1].toFixed(1)}" r="6.5" fill="${strokeCol}" opacity="0.25"/>
-      `;
-    }
-
     function renderAll() {
       saveCachedAppState(appState);
       const { username, needs_cycle_setup, settings, selected_cycle, progress, cycles, summary, transactions } = appState;
@@ -2665,8 +2605,6 @@
       document.getElementById("safeDailyDisplay").innerHTML = progress.days_remaining > 0
         ? `${t("safeDailyPrefix")} <strong>${balanceHidden ? "•••" : fmt(safeDaily)} ${curr}${t("perDay")}</strong>`
         : t("finalBal");
-
-      renderBalanceSparkline(summary, transactions);
 
       const savedLine = document.getElementById("homeSavedLine");
       const saveRow = document.getElementById("homeSaveRow");
