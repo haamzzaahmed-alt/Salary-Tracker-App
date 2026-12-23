@@ -1,7 +1,12 @@
-const CACHE_NAME = "salary-tracker-pwa-v3";
+const CACHE_NAME = "salary-tracker-pwa-v4";
+const PRECACHE_URLS = ["/", "/manifest.json", "/icon.svg", "/admin"];
 
 self.addEventListener("install", (event) => {
-  self.skipWaiting();
+  event.waitUntil(
+    caches.open(CACHE_NAME)
+      .then((cache) => cache.addAll(PRECACHE_URLS).catch(() => {}))
+      .then(() => self.skipWaiting())
+  );
 });
 
 self.addEventListener("activate", (event) => {
@@ -14,18 +19,25 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   const url = event.request.url;
-  if (url.includes("/api/") || url.includes("/health")) {
+  if (event.request.method !== "GET" || url.includes("/api/") || url.includes("/health")) {
     return;
   }
   event.respondWith(
-    fetch(event.request, { cache: "no-cache" })
-      .then((res) => {
-        if (res && res.ok && event.request.method === "GET") {
-          const clone = res.clone();
-          caches.open(CACHE_NAME).then((c) => c.put(event.request, clone)).catch(() => {});
-        }
-        return res;
-      })
-      .catch(() => caches.match(event.request))
+    caches.match(event.request).then((cached) => {
+      const netFetch = fetch(event.request)
+        .then((res) => {
+          if (res && res.ok) {
+            const clone = res.clone();
+            caches.open(CACHE_NAME).then((c) => c.put(event.request, clone)).catch(() => {});
+          }
+          return res;
+        })
+        .catch(() => null);
+      if (cached) {
+        event.waitUntil(netFetch);
+        return cached;
+      }
+      return netFetch.then((res) => res || caches.match("/"));
+    })
   );
 });

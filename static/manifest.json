@@ -4,8 +4,8 @@
   "description": "Simple personal salary, fixed expenses, and spending tracker synced with Telegram.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0f111a",
-  "theme_color": "#0f111a",
+  "background_color": "#07080a",
+  "theme_color": "#07080a",
   "orientation": "portrait",
   "icons": [
     {
