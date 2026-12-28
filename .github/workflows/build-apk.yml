@@ -62,6 +62,19 @@ jobs:
             cp android_app/app/build/outputs/apk/debug/app-debug.apk SalaryTracker.apk
           fi
 
+      - name: Verify APK signature and manifest
+        shell: bash
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          APKSIGNER=$(find "$SDK_ROOT/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1)
+          AAPT2=$(find "$SDK_ROOT/build-tools" -name aapt2 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --verbose --print-certs SalaryTracker.apk
+          fi
+          if [ -n "$AAPT2" ]; then
+            "$AAPT2" dump badging SalaryTracker.apk | head -n 5
+          fi
+
       - name: Upload APK workflow artifact
         uses: actions/upload-artifact@v4
         with:
