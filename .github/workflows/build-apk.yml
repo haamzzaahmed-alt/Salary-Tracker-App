@@ -30,12 +30,34 @@ jobs:
         with:
           gradle-version: "8.7"
 
-      - name: Build Debug APK
+      - name: Decode persistent signing keystore
+        if: ${{ secrets.ANDROID_KEYSTORE_B64 != '' }}
+        shell: bash
+        run: |
+          echo "${{ secrets.ANDROID_KEYSTORE_B64 }}" | base64 -d > "$RUNNER_TEMP/st.p12"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/st.p12" >> "$GITHUB_ENV"
+
+      - name: Build Signed Release APK
         working-directory: android_app
-        run: gradle assembleDebug --no-daemon
+        env:
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEYSTORE_ALIAS: ${{ secrets.ANDROID_KEYSTORE_ALIAS }}
+        run: |
+          VER=$((10 + GITHUB_RUN_NUMBER))
+          if [ -n "${ANDROID_KEYSTORE_PATH:-}" ] && [ -f "$ANDROID_KEYSTORE_PATH" ]; then
+            gradle assembleRelease -PappVersionCode="$VER" --no-daemon
+          else
+            gradle assembleDebug -PappVersionCode="$VER" --no-daemon
+          fi
 
       - name: Prepare APK artifact
-        run: cp android_app/app/build/outputs/apk/debug/app-debug.apk SalaryTracker.apk
+        shell: bash
+        run: |
+          if [ -f android_app/app/build/outputs/apk/release/app-release.apk ]; then
+            cp android_app/app/build/outputs/apk/release/app-release.apk SalaryTracker.apk
+          else
+            cp android_app/app/build/outputs/apk/debug/app-debug.apk SalaryTracker.apk
+          fi
 
       - name: Upload APK workflow artifact
         uses: actions/upload-artifact@v4
@@ -48,7 +70,7 @@ jobs:
         with:
           tag_name: latest-android
           name: Salary Tracker Android App & Home Widget
-          body: Installable Android APK with the native floating Quick Log Home Screen widget (supports offline saving & automatic account sync).
+          body: Installable Android APK with the `+` Home Screen Quick Log widget ($ logo, persistent update signature, offline saving & auto DB sync).
           files: SalaryTracker.apk
           make_latest: true
         env:

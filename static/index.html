@@ -1284,9 +1284,12 @@
           <span id="lblPhoneAppDesc" style="font-size:11px; color:var(--muted); line-height:1.45;">Download the Android APK for the floating Quick Log home-screen widget with offline phone storage &amp; auto-sync to your account.</span>
           <a id="btnDownloadApk" href="/download/SalaryTracker.apk" download="SalaryTracker.apk" class="primary-btn" style="text-align:center; text-decoration:none; display:block; padding:10px;">⬇️ Download Android App (.apk)</a>
           <a href="https://github.com/haamzzaahmed-alt/Salary-Tracker-App/releases/tag/latest-android" target="_blank" rel="noopener" style="font-size:11px; color:var(--muted); text-align:center; text-decoration:underline;">Open GitHub Releases page ↗</a>
-          <div id="androidBridgeActiveRow" style="display:none; align-items:center; justify-content:space-between; gap:8px;">
-            <span style="font-size:11px; color:var(--green); font-weight:700;">✅ Home Widget Connected</span>
-            <button type="button" class="icon-btn" style="padding:6px 10px; font-size:11px;" onclick="window.AndroidBridge?.triggerWidgetSync?.(); showToast('Syncing widget queue...');">↻ Sync Widget</button>
+          <div id="androidBridgeActiveRow" style="display:none; flex-direction:column; gap:8px;">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+              <span style="font-size:11px; color:var(--green); font-weight:700;">✅ Home Widget Connected</span>
+              <button type="button" class="icon-btn" style="padding:6px 10px; font-size:11px;" onclick="window.AndroidBridge?.triggerWidgetSync?.(); showToast('Syncing widget queue...');">↻ Sync Widget</button>
+            </div>
+            <a href="/download/SalaryTracker.apk" class="secondary-btn" style="text-align:center; text-decoration:none; display:block; padding:8px 10px;">⬇️ Update Android APK</a>
           </div>
         </div>
 

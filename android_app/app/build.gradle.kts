@@ -3,6 +3,11 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val appVerCode = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 10
+val ksPath = System.getenv("ANDROID_KEYSTORE_PATH")
+val ksPass = System.getenv("ANDROID_KEYSTORE_PASS")
+val ksAlias = System.getenv("ANDROID_KEYSTORE_ALIAS") ?: "salarytracker"
+
 android {
     namespace = "com.salarytracker.app"
     compileSdk = 34
@@ -11,8 +16,8 @@ android {
         applicationId = "com.salarytracker.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = appVerCode
+        versionName = "1.0.$appVerCode"
         buildConfigField("String", "APP_BASE_URL", "\"https://salary-tracker-bot.vercel.app\"")
     }
 
@@ -20,13 +25,28 @@ android {
         buildConfig = true
     }
 
+    signingConfigs {
+        if (!ksPath.isNullOrBlank() && !ksPass.isNullOrBlank() && file(ksPath).exists()) {
+            create("fixed") {
+                storeFile = file(ksPath)
+                storeType = "PKCS12"
+                storePassword = ksPass
+                keyAlias = ksAlias
+                keyPassword = ksPass
+            }
+        }
+    }
+
     buildTypes {
+        val fixedSigning = signingConfigs.findByName("fixed")
         release {
             isMinifyEnabled = false
+            if (fixedSigning != null) signingConfig = fixedSigning
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
         debug {
             isMinifyEnabled = false
+            if (fixedSigning != null) signingConfig = fixedSigning
         }
     }
 

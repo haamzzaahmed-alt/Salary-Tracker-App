@@ -74,6 +74,10 @@ class MainActivity : AppCompatActivity() {
                 val baseHost = Uri.parse(PrefsStore.getServerUrl(this@MainActivity)).host
                 val targetHost = request.url?.host
                 if (targetHost != null && baseHost != null && targetHost == baseHost) {
+                    if (request.url?.path?.startsWith("/download/") == true) {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        return true
+                    }
                     return false
                 }
                 // External links (such as GitHub releases) open outside WebView
