@@ -1,4 +1,4 @@
-const CACHE_NAME = "salary-tracker-pwa-v5";
+const CACHE_NAME = "salary-tracker-pwa-v6";
 const PRECACHE_URLS = ["/", "/manifest.json", "/icon.svg", "/admin"];
 
 self.addEventListener("install", (event) => {

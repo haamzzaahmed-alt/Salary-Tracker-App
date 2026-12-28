@@ -1,134 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widgetRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/widget_card_bg"
-    android:orientation="vertical"
-    android:padding="14dp">
+    android:padding="4dp">
 
-    <!-- Header Row: Quick Log + Pending Sync Status + Scan -->
-    <LinearLayout
+    <RelativeLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:layout_height="match_parent"
+        android:background="@drawable/widget_card_bg">
 
-        <TextView
-            android:id="@+id/widgetTitle"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="⚡ Quick Log"
-            android:textColor="#FFFFFF"
-            android:textSize="14sp"
-            android:textStyle="bold" />
+        <ImageView
+            android:id="@+id/widgetPlusIcon"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:layout_centerInParent="true"
+            android:contentDescription="Quick Add Expense"
+            android:src="@drawable/widget_plus_icon" />
 
-        <TextView
-            android:id="@+id/widgetSyncBadge"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginEnd="6dp"
-            android:text="Tap to log"
-            android:textColor="#8B8F99"
-            android:textSize="11sp" />
-
-        <TextView
-            android:id="@+id/widgetScanBtn"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:background="@drawable/widget_scan_pill_bg"
-            android:paddingLeft="10dp"
-            android:paddingTop="4dp"
-            android:paddingRight="10dp"
-            android:paddingBottom="4dp"
-            android:text="📷 Scan"
-            android:textColor="#FFFFFF"
-            android:textSize="11sp"
-            android:textStyle="bold" />
-    </LinearLayout>
-
-    <!-- Card / Cash indicator chips (tapping either opens popup pre-selected to Card or Cash!) -->
-    <LinearLayout
-        android:id="@+id/widgetWalletRow"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
-        android:orientation="horizontal">
-
-        <TextView
-            android:id="@+id/widgetChipCard"
-            android:layout_width="0dp"
-            android:layout_height="34dp"
-            android:layout_marginEnd="6dp"
-            android:layout_weight="1"
-            android:background="@drawable/widget_chip_card_bg"
-            android:gravity="center"
-            android:text="💳 Card / Bank"
-            android:textColor="#FBBF24"
-            android:textSize="12sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/widgetChipCash"
-            android:layout_width="0dp"
-            android:layout_height="34dp"
-            android:layout_weight="1"
-            android:background="@drawable/widget_chip_cash_bg"
-            android:gravity="center"
-            android:text="💵 Cash Money"
-            android:textColor="#22C55E"
-            android:textSize="12sp"
-            android:textStyle="bold" />
-    </LinearLayout>
-
-    <!-- Fake Input Strip mimicking Amount + Note -->
-    <LinearLayout
-        android:id="@+id/widgetInputPrompt"
-        android:layout_width="match_parent"
-        android:layout_height="40dp"
-        android:layout_marginTop="8dp"
-        android:orientation="horizontal">
-
-        <TextView
-            android:layout_width="94dp"
-            android:layout_height="match_parent"
-            android:layout_marginEnd="8dp"
-            android:background="@drawable/widget_input_bg"
-            android:gravity="center_vertical"
-            android:paddingLeft="12dp"
-            android:paddingRight="12dp"
-            android:text="Amount"
-            android:textColor="#8B8F99"
-            android:textSize="13sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:background="@drawable/widget_input_bg"
-            android:ellipsize="end"
-            android:gravity="center_vertical"
-            android:maxLines="1"
-            android:paddingLeft="12dp"
-            android:paddingRight="12dp"
-            android:text="Note (coffee, uber...)"
-            android:textColor="#8B8F99"
-            android:textSize="13sp" />
-    </LinearLayout>
-
-    <!-- White Save CTA -->
-    <TextView
-        android:id="@+id/widgetSaveBar"
-        android:layout_width="match_parent"
-        android:layout_height="38dp"
-        android:layout_marginTop="10dp"
-        android:background="@drawable/widget_pill_btn"
-        android:gravity="center"
-        android:text="Quick Log Expense"
-        android:textColor="#08090C"
-        android:textSize="13sp"
-        android:textStyle="bold" />
-
-</LinearLayout>
+        <ImageView
+            android:id="@+id/widgetPendingDot"
+            android:layout_width="10dp"
+            android:layout_height="10dp"
+            android:layout_alignParentTop="true"
+            android:layout_alignParentEnd="true"
+            android:layout_margin="8dp"
+            android:contentDescription="Pending offline sync"
+            android:src="@drawable/widget_pending_dot"
+            android:visibility="gone" />
+    </RelativeLayout>
+</FrameLayout>

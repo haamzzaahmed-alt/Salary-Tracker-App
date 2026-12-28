@@ -5,14 +5,14 @@
       <stop offset="100%" stop-color="#07080a"/>
     </linearGradient>
     <radialGradient id="glow" cx="78%" cy="22%" r="60%">
-      <stop offset="0%" stop-color="#22c55e" stop-opacity="0.22"/>
+      <stop offset="0%" stop-color="#22c55e" stop-opacity="0.18"/>
       <stop offset="100%" stop-color="#07080a" stop-opacity="0"/>
     </radialGradient>
   </defs>
   <rect width="128" height="128" rx="30" fill="url(#bgGrad)"/>
   <rect width="128" height="128" rx="30" fill="url(#glow)"/>
   <rect x="2" y="2" width="124" height="124" rx="28" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="2"/>
-  <rect x="33" y="34" width="15" height="60" rx="5" fill="#ffffff"/>
-  <path d="M55 34h18c17 0 27 11 27 30s-10 30-27 30H55V34zm15 14v32h3c8 0 13-5 13-16s-5-16-13-16h-3z" fill="#ffffff"/>
-  <circle cx="40.5" cy="24" r="5" fill="#22c55e"/>
+  <path d="M 64 28 L 64 100" stroke="#ffffff" stroke-width="8.5" stroke-linecap="round"/>
+  <path d="M 81 46 C 80 39, 73 36, 64 36 C 53 36, 46 41, 46 49 C 46 58, 54 61, 65 64 C 76 67, 84 71, 84 80 C 84 88, 75 93, 64 93 C 54 93, 47 89, 45 82" fill="none" stroke="#ffffff" stroke-width="9.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="92" cy="34" r="5" fill="#22c55e"/>
 </svg>
