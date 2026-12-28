@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Salary Tracker</string>
+    <string name="widget_name">Quick Log Expense</string>
+    <string name="widget_description">Record an expense directly from your home screen with offline phone storage and automatic account sync.</string>
+</resources>

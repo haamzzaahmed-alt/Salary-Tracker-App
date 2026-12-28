@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg_obsidian">#07080A</color>
+    <color name="card_surface">#111216</color>
+    <color name="input_surface">#0C0D11</color>
+    <color name="text_white">#FFFFFF</color>
+    <color name="text_muted">#8B8F99</color>
+    <color name="emerald">#22C55E</color>
+    <color name="amber">#F59E0B</color>
+    <color name="red_bolt">#EF4444</color>
+</resources>

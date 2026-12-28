@@ -3,3 +3,7 @@ salary_tracker.db
 *.db-*
 .app_secret
 __pycache__/
+android_app/.gradle/
+android_app/build/
+android_app/app/build/
+SalaryTracker.apk

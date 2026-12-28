@@ -1278,6 +1278,17 @@
           <button id="btnReplayTour" class="icon-btn" style="padding:10px; text-align:center;" onclick="closeModal('settingsModal'); startTour();">❓ Guide Tour</button>
         </div>
 
+        <div class="divider"></div>
+        <div id="phoneAppSection" style="display:flex; flex-direction:column; gap:8px; background:rgba(255,255,255,0.035); border:1px solid var(--border); border-radius:16px; padding:12px;">
+          <span id="lblPhoneAppTitle" style="font-size:13px; font-weight:700;">📱 Phone App &amp; Home Widget</span>
+          <span id="lblPhoneAppDesc" style="font-size:11px; color:var(--muted); line-height:1.45;">Download the Android APK for the floating Quick Log home-screen widget with offline phone storage &amp; auto-sync to your account.</span>
+          <a id="btnDownloadApk" href="https://github.com/haamzzaahmed-alt/Salary-Tracker-App/releases/latest/download/SalaryTracker.apk" target="_blank" rel="noopener" class="primary-btn" style="text-align:center; text-decoration:none; display:block; padding:10px;">⬇️ Download Android App (.apk)</a>
+          <div id="androidBridgeActiveRow" style="display:none; align-items:center; justify-content:space-between; gap:8px;">
+            <span style="font-size:11px; color:var(--green); font-weight:700;">✅ Home Widget Connected</span>
+            <button type="button" class="icon-btn" style="padding:6px 10px; font-size:11px;" onclick="window.AndroidBridge?.triggerWidgetSync?.(); showToast('Syncing widget queue...');">↻ Sync Widget</button>
+          </div>
+        </div>
+
         <div id="passwordSection" style="display:none; flex-direction:column; gap:8px;">
           <div class="divider"></div>
           <span style="font-size:12px; font-weight:700;">🔐 Change Password</span>
@@ -1556,6 +1567,9 @@
         currLabel: "Currency (e.g. USD, EUR, GBP, EGP, SAR)", dayLabel: "Salary Cycle Start Day (1 - 28)",
         wruleLabel: "Weekend Calendar", wshiftLabel: "If Start Day Hits a Weekend",
         savePrefs: "✅ Save Preferences", customUiBtn: "🎨 Customize UI", replayTourBtn: "❓ Guide Tour",
+        phoneAppTitle: "📱 Phone App & Home Widget",
+        phoneAppDesc: "Download the Android APK for the floating Quick Log home-screen widget with offline phone storage & auto-sync to your account.",
+        phoneAppBtn: "⬇️ Download Android App (.apk)",
         signOut: "Sign Out",
         accTitle: "👥 Switch Account",
         accDesc: "Switch instantly between your saved accounts on this device or sign in to another account.",
@@ -1596,6 +1610,9 @@
         currLabel: "العملة (مثل USD, EUR, EGP, SAR)", dayLabel: "يوم بداية الراتب (1 - 28)",
         wruleLabel: "أيام عطلة نهاية الأسبوع", wshiftLabel: "إذا صادف يوم البداية عطلة",
         savePrefs: "✅ حفظ الإعدادات", customUiBtn: "🎨 تخصيص الواجهة", replayTourBtn: "❓ جولة الشرح",
+        phoneAppTitle: "📱 تطبيق الهاتف وودجت الشاشة",
+        phoneAppDesc: "حمّل تطبيق الأندرويد (.apk) للحصول على ودجت Quick Log العائم على الشاشة الرئيسية مع الحفظ أوفلاين والمزامنة التلقائية لحسابك.",
+        phoneAppBtn: "⬇️ تحميل تطبيق الأندرويد (.apk)",
         signOut: "تسجيل الخروج",
         accTitle: "👥 تبديل الحساب",
         accDesc: "بدّل فوراً بين حساباتك المحفوظة على هذا الجهاز أو سجّل بحساب آخر.",
@@ -1665,6 +1682,7 @@
         lblSetLang: "langLabel", lblSetCurr: "currLabel", lblSetDay: "dayLabel",
         lblSetWrule: "wruleLabel", lblSetWshift: "wshiftLabel",
         btnSavePrefs: "savePrefs", btnOpenCustomUi: "customUiBtn", btnReplayTour: "replayTourBtn",
+        lblPhoneAppTitle: "phoneAppTitle", lblPhoneAppDesc: "phoneAppDesc", btnDownloadApk: "phoneAppBtn",
         btnSignOut: "signOut", lblAccountSwitcherTitle: "accTitle", lblAccountSwitcherDesc: "accDesc",
         btnSwitchSignIn: "switchSignIn", btnSwitchRegister: "switchRegister",
         lblCustomizeTitle: "custTitle", lblCustomizeDesc: "custDesc",
@@ -1793,10 +1811,16 @@
 
       try {
         await flushOfflineQueue(true);
+        if (window.AndroidBridge && window.AndroidBridge.triggerWidgetSync) {
+          window.AndroidBridge.triggerWidgetSync();
+        }
         await loadBootstrap();
       } catch (e) {
         if (!showedCached && !isNetworkError(e)) showAuth();
         updateSyncStatusUI();
+      }
+      if (urlParams.get("open_scan") === "1") {
+        setTimeout(() => document.getElementById("receiptFileInput")?.click(), 250);
       }
     }
 
@@ -1806,8 +1830,28 @@
     function setSavedAccounts(list) {
       localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(list));
     }
+    function syncNativeAndroidBridge() {
+      try {
+        if (!window.AndroidBridge || !window.AndroidBridge.syncAuth || !appState || !getToken()) return;
+        const widgets = appState.settings?.ui_prefs?.widgets || DEFAULT_WIDGETS;
+        window.AndroidBridge.syncAuth(
+          getToken(),
+          Number(appState.selected_cycle?.id || 0),
+          String(appState.settings?.currency || "USD"),
+          window.location.origin,
+          widgets.includes("card_cash"),
+          String(appState.settings?.language || "en")
+        );
+      } catch {}
+    }
+    window.onNativeWidgetSynced = () => {
+      if (getToken() && navigator.onLine !== false) {
+        loadBootstrap(appState?.selected_cycle?.id || null).catch(() => {});
+      }
+    };
     function rememberCurrentAccount() {
       if (!appState || !getToken()) return;
+      syncNativeAndroidBridge();
       const list = getSavedAccounts().filter(a => a.user_id !== appState.user_id);
       list.unshift({
         user_id: appState.user_id,
@@ -1921,6 +1965,7 @@
     function logout() {
       const curUid = appState?.user_id;
       clearToken();
+      try { if (window.AndroidBridge && window.AndroidBridge.clearAuth) window.AndroidBridge.clearAuth(); } catch {}
       if (curUid !== undefined) {
         setSavedAccounts(getSavedAccounts().filter(a => a.user_id !== curUid));
         try { localStorage.removeItem(STATE_CACHE_PREFIX + curUid); } catch {}
@@ -2189,6 +2234,28 @@
       for (const op of q) {
         applyMutationLocally(clone, op);
       }
+      try {
+        if (window.AndroidBridge && window.AndroidBridge.getPendingWidgetTransactions) {
+          const wItems = JSON.parse(window.AndroidBridge.getPendingWidgetTransactions() || "[]");
+          if (Array.isArray(wItems)) {
+            for (const wi of wItems) {
+              applyMutationLocally(clone, {
+                kind: "add_tx",
+                tempId: wi.tempId || ("wtmp_" + Date.now()),
+                createdAt: wi.timestamp,
+                body: {
+                  cycle_id: wi.cycle_id || clone.selected_cycle?.id,
+                  type: wi.type || "expense",
+                  amount: wi.amount,
+                  note: wi.note,
+                  category: wi.category || "auto",
+                  payment_method: wi.payment_method || "card"
+                }
+              });
+            }
+          }
+        }
+      } catch {}
       return clone;
     }
     async function runOfflineFirstMutation(op, afterLocalCb) {
@@ -2635,6 +2702,7 @@
       resetAiSummaryCard();
       applyUiCustomization();
       updateSyncStatusUI();
+      syncNativeAndroidBridge();
     }
 
     function renderBudgetAlerts(summary, curr) {
@@ -3149,6 +3217,11 @@
       document.getElementById("setWeekendRule").value = s.weekend_rule || "sat_sun";
       document.getElementById("setWeekendShift").value = s.weekend_shift || "none";
       document.getElementById("passwordSection").style.display = appState.is_standalone ? "flex" : "none";
+      const inApk = Boolean(window.AndroidBridge && window.AndroidBridge.isAndroidApp && window.AndroidBridge.isAndroidApp());
+      const dlBtn = document.getElementById("btnDownloadApk");
+      const activeRow = document.getElementById("androidBridgeActiveRow");
+      if (dlBtn) dlBtn.style.display = inApk ? "none" : "block";
+      if (activeRow) activeRow.style.display = inApk ? "flex" : "none";
       document.getElementById("settingsModal").classList.add("open");
     }
 
