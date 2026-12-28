@@ -1,4 +1,4 @@
-const CACHE_NAME = "salary-tracker-pwa-v4";
+const CACHE_NAME = "salary-tracker-pwa-v5";
 const PRECACHE_URLS = ["/", "/manifest.json", "/icon.svg", "/admin"];
 
 self.addEventListener("install", (event) => {
@@ -19,7 +19,7 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   const url = event.request.url;
-  if (event.request.method !== "GET" || url.includes("/api/") || url.includes("/health")) {
+  if (event.request.method !== "GET" || url.includes("/api/") || url.includes("/health") || url.includes("/download/")) {
     return;
   }
   event.respondWith(

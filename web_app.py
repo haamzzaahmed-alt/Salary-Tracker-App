@@ -452,7 +452,8 @@ class SalaryAppHTTPHandler(BaseHTTPRequestHandler):
 
     def _send_bytes(self, status: int, content_type: str, body: bytes, extra_headers: Optional[Dict[str, str]] = None):
         accept_enc = (self.headers.get("Accept-Encoding") or "").lower() if hasattr(self, "headers") else ""
-        use_gzip = ("gzip" in accept_enc) and len(body) > 512 and status not in (HTTPStatus.NOT_MODIFIED, HTTPStatus.NO_CONTENT)
+        skip_gzip = content_type.startswith("application/vnd.android") or content_type.startswith("application/octet-stream")
+        use_gzip = (not skip_gzip) and ("gzip" in accept_enc) and len(body) > 512 and status not in (HTTPStatus.NOT_MODIFIED, HTTPStatus.NO_CONTENT)
         out_body = gzip.compress(body, compresslevel=6) if use_gzip else body
 
         self.send_response(status)
@@ -564,6 +565,31 @@ class SalaryAppHTTPHandler(BaseHTTPRequestHandler):
             return
         if path == "/icon.svg":
             self._serve_static("icon.svg", "image/svg+xml; charset=utf-8")
+            return
+        if path in ("/download/SalaryTracker.apk", "/download/apk"):
+            apk_url = "https://github.com/haamzzaahmed-alt/Salary-Tracker-App/releases/latest/download/SalaryTracker.apk"
+            try:
+                import urllib.request
+                req = urllib.request.Request(apk_url, headers={"User-Agent": "SalaryTracker-Server/1.0"})
+                with urllib.request.urlopen(req, timeout=20) as resp:
+                    apk_bytes = resp.read(4_500_001)
+                if 10_000 < len(apk_bytes) <= 4_400_000:
+                    self._send_bytes(
+                        HTTPStatus.OK,
+                        "application/vnd.android.package-archive",
+                        apk_bytes,
+                        extra_headers={
+                            "Content-Disposition": 'attachment; filename="SalaryTracker.apk"',
+                            "X-Content-Type-Options": "nosniff",
+                        },
+                    )
+                    return
+            except Exception as e:
+                logger.warning("APK proxy fallback to redirect: %s", e)
+            self.send_response(HTTPStatus.FOUND)
+            self.send_header("Location", apk_url)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
             return
 
         _ensure_db_ready()
