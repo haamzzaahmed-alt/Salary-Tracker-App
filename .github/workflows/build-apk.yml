@@ -31,11 +31,14 @@ jobs:
           gradle-version: "8.7"
 
       - name: Decode persistent signing keystore
-        if: ${{ secrets.ANDROID_KEYSTORE_B64 != '' }}
         shell: bash
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
         run: |
-          echo "${{ secrets.ANDROID_KEYSTORE_B64 }}" | base64 -d > "$RUNNER_TEMP/st.p12"
-          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/st.p12" >> "$GITHUB_ENV"
+          if [ -n "${ANDROID_KEYSTORE_B64:-}" ]; then
+            printf '%s' "$ANDROID_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/st.p12"
+            echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/st.p12" >> "$GITHUB_ENV"
+          fi
 
       - name: Build Signed Release APK
         working-directory: android_app
@@ -70,7 +73,7 @@ jobs:
         with:
           tag_name: latest-android
           name: Salary Tracker Android App & Home Widget
-          body: Installable Android APK with the `+` Home Screen Quick Log widget ($ logo, persistent update signature, offline saving & auto DB sync).
+          body: "Installable Android APK with the + Home Screen Quick Log widget ($ logo, persistent update signature, offline saving & auto DB sync)."
           files: SalaryTracker.apk
           make_latest: true
         env:
